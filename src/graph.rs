@@ -110,6 +110,12 @@ fn scan_attr_string_path_literal(lit: &proc_macro2::Literal, v: &mut RefVisitor)
     let Ok(lit) = syn::parse_str::<syn::LitStr>(&lit.to_string()) else {
         return;
     };
+    // Attribute strings can be format strings whose named captures resolve
+    // against module scope — e.g. thiserror's
+    // `#[error("sidecar exceeds the {MAX_BYTES}-byte limit")]` references a
+    // sibling const. A prose format string never parses as a `syn::Path`,
+    // so scan captures too or the const's cross-bucket import is lost.
+    scan_format_captures(&lit.value(), v);
     let Ok(path) = syn::parse_str::<syn::Path>(&lit.value()) else {
         return;
     };
@@ -138,7 +144,11 @@ fn scan_format_literal(lit: &proc_macro2::Literal, v: &mut RefVisitor) {
     let Ok(lit) = syn::parse_str::<syn::LitStr>(&lit.to_string()) else {
         return;
     };
-    let chars: Vec<char> = lit.value().chars().collect();
+    scan_format_captures(&lit.value(), v);
+}
+
+fn scan_format_captures(value: &str, v: &mut RefVisitor) {
+    let chars: Vec<char> = value.chars().collect();
     let mut ix = 0;
     while ix < chars.len() {
         if chars[ix] != '{' {
@@ -206,6 +216,30 @@ struct Config {
             config.refs.iter().any(|r| r == "default_gain"),
             "Config should ref serde string default; refs={:?}",
             config.refs
+        );
+    }
+
+    #[test]
+    fn refs_from_attribute_format_string_captures_are_counted() {
+        // thiserror-style `#[error("... {CONST} ...")]` captures resolve
+        // against module scope, but the prose string never parses as a
+        // `syn::Path`, so a path-only attr scan misses the const entirely.
+        let src = r#"
+pub const MAX_SIDECAR_BYTES: u64 = 4 * 1024 * 1024;
+
+#[derive(Debug, thiserror::Error)]
+pub enum ProvenanceError {
+    #[error("sidecar exceeds the {MAX_SIDECAR_BYTES}-byte safety limit")]
+    SidecarTooLarge,
+}
+"#;
+        let mut items = parse_file(src).unwrap();
+        annotate_refs(&mut items, None);
+        let err = items.iter().find(|i| i.name == "ProvenanceError").unwrap();
+        assert!(
+            err.refs.iter().any(|r| r == "MAX_SIDECAR_BYTES"),
+            "attr format capture should ref MAX_SIDECAR_BYTES; refs={:?}",
+            err.refs
         );
     }
 

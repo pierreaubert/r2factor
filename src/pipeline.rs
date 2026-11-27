@@ -310,17 +310,19 @@ fn included_rust_files_under(root: &Path) -> Result<BTreeSet<PathBuf>> {
 }
 
 fn include_macro_paths(src: &str) -> Vec<String> {
-    let marker = "include!(\"";
     let mut out = Vec::new();
     let mut rest = src;
-    while let Some(pos) = rest.find(marker) {
-        let path_start = pos + marker.len();
-        let after_marker = &rest[path_start..];
-        let Some(path_end) = string_literal_end(after_marker) else {
+    while let Some(pos) = rest.find("include!") {
+        rest = &rest[pos + "include!".len()..];
+        let Some(start_rel) = rest.find('"') else {
             break;
         };
-        out.push(after_marker[..path_end].to_string());
-        rest = &after_marker[path_end..];
+        let after_quote = &rest[start_rel + 1..];
+        let Some(path_end) = string_literal_end(after_quote) else {
+            break;
+        };
+        out.push(after_quote[..path_end].to_string());
+        rest = &after_quote[path_end..];
     }
     out
 }

@@ -216,6 +216,11 @@ fn scan_attr_string_path_literal(lit: &proc_macro2::Literal, v: &mut IdentCollec
     let Ok(lit) = syn::parse_str::<syn::LitStr>(&lit.to_string()) else {
         return;
     };
+    // Mirror `graph::scan_attr_string_path_literal`: attribute strings can
+    // be format strings with named captures that resolve against module
+    // scope (thiserror `#[error("... {MAX_BYTES} ...")]`), and prose never
+    // parses as a `syn::Path`.
+    collect_format_string_captures(&lit.value(), v);
     let Ok(path) = syn::parse_str::<syn::Path>(&lit.value()) else {
         return;
     };
@@ -753,7 +758,23 @@ fn trait_method_hint_is_used(binding: &str, idents: &HashSet<String>) -> bool {
         "KeyInit" => idents.contains("new") || idents.contains("new_from_slice"),
         "Spanned" => idents.contains("span"),
         "Digest" => {
-            idents.contains("finalize") || idents.contains("new") || idents.contains("update")
+            idents.contains("digest")
+                || idents.contains("finalize")
+                || idents.contains("finalize_reset")
+                || idents.contains("chain_update")
+                || idents.contains("new")
+                || idents.contains("update")
+                || idents.contains("reset")
+                || idents.contains("output_size")
+        }
+        "BufRead" => {
+            idents.contains("lines")
+                || idents.contains("read_line")
+                || idents.contains("read_until")
+                || idents.contains("fill_buf")
+                || idents.contains("consume")
+                || idents.contains("has_data_left")
+                || idents.contains("split")
         }
         "Zero" => {
             idents.contains("zero") || idents.contains("is_zero") || idents.contains("set_zero")

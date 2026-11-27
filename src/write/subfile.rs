@@ -293,39 +293,91 @@ fn module_brace_byte_offsets(src: &str, module: &syn::ItemMod) -> Option<(usize,
 }
 
 fn rebase_include_macro_paths(src: &str, prefix: &str) -> String {
+    const MACROS: [&str; 3] = ["include_str!", "include_bytes!", "include!"];
     let mut out = String::with_capacity(src.len());
     let mut rest = src;
     loop {
-        let str_pos = rest.find("include_str!(\"");
-        let bytes_pos = rest.find("include_bytes!(\"");
-        let Some((pos, marker)) = (match (str_pos, bytes_pos) {
-            (Some(a), Some(b)) if a <= b => Some((a, "include_str!(\"")),
-            (Some(_), Some(b)) => Some((b, "include_bytes!(\"")),
-            (Some(a), None) => Some((a, "include_str!(\"")),
-            (None, Some(b)) => Some((b, "include_bytes!(\"")),
-            (None, None) => None,
-        }) else {
+        // Earliest macro invocation among the three. The invocation may be
+        // formatted across lines (`include_str!(\n    "../x.json"\n)`), so
+        // match the macro name only and then skip whitespace to the literal
+        // instead of requiring `!("` adjacency.
+        let found = MACROS
+            .iter()
+            .filter_map(|name| rest.find(name).map(|pos| (pos, *name)))
+            .min_by_key(|(pos, _)| *pos);
+        let Some((pos, name)) = found else {
             out.push_str(rest);
             break;
         };
-        out.push_str(&rest[..pos]);
-        out.push_str(marker);
-        let path_start = pos + marker.len();
-        let after_marker = &rest[path_start..];
-        let Some(path_end) = find_string_literal_end(after_marker) else {
-            out.push_str(after_marker);
-            break;
+        let after_name = &rest[pos + name.len()..];
+        let Some(literal) = include_literal_span(after_name) else {
+            // Not a plain string-literal invocation (e.g. `concat!(...)`);
+            // emit through the macro name and keep scanning after it.
+            out.push_str(&rest[..pos + name.len()]);
+            rest = after_name;
+            continue;
         };
-        let path = &after_marker[..path_end];
-        if path.starts_with('/') {
-            out.push_str(path);
-        } else {
+        let path = &after_name[literal.content.clone()];
+        out.push_str(&rest[..pos + name.len()]);
+        out.push_str(&after_name[..literal.content.start]);
+        if !path.starts_with('/') {
             out.push_str(prefix);
-            out.push_str(path);
         }
-        rest = &after_marker[path_end..];
+        out.push_str(path);
+        rest = &after_name[literal.content.end..];
     }
     out
+}
+
+struct IncludeLiteral {
+    /// Byte range of the path contents inside the string literal, relative
+    /// to the start of the text right after the macro name.
+    content: std::ops::Range<usize>,
+}
+
+/// Given the text just after `include_str!` / `include_bytes!` / `include!`,
+/// locate the string literal argument: optional whitespace, `(`, optional
+/// whitespace, then a plain or raw string literal. Returns `None` for any
+/// other shape (computed paths are left untouched).
+fn include_literal_span(after_name: &str) -> Option<IncludeLiteral> {
+    let bytes = after_name.as_bytes();
+    let mut i = 0;
+    while bytes.get(i).is_some_and(|b| b.is_ascii_whitespace()) {
+        i += 1;
+    }
+    if bytes.get(i) != Some(&b'(') {
+        return None;
+    }
+    i += 1;
+    while bytes.get(i).is_some_and(|b| b.is_ascii_whitespace()) {
+        i += 1;
+    }
+    // Raw string: `r"..."`, `r#"..."#`, ...
+    if bytes.get(i) == Some(&b'r') {
+        let mut j = i + 1;
+        let mut hashes = 0usize;
+        while bytes.get(j) == Some(&b'#') {
+            hashes += 1;
+            j += 1;
+        }
+        if bytes.get(j) != Some(&b'"') {
+            return None;
+        }
+        let content_start = j + 1;
+        let closer: String = std::iter::once('"').chain(std::iter::repeat_n('#', hashes)).collect();
+        let rel_end = after_name[content_start..].find(&closer)?;
+        return Some(IncludeLiteral {
+            content: content_start..content_start + rel_end,
+        });
+    }
+    if bytes.get(i) != Some(&b'"') {
+        return None;
+    }
+    let content_start = i + 1;
+    let rel_end = find_string_literal_end(&after_name[content_start..])?;
+    Some(IncludeLiteral {
+        content: content_start..content_start + rel_end,
+    })
 }
 
 fn find_string_literal_end(s: &str) -> Option<usize> {
@@ -503,5 +555,25 @@ mod tests {
 
         // Must be valid Rust
         syn::parse_file(&rendered).expect("rendered source must parse");
+    }
+
+    #[test]
+    fn rebase_include_paths_handles_multiline_and_raw_invocations() {
+        // rustfmt puts long include paths on their own line; the rebase
+        // must not require `!("` adjacency or the moved item keeps a path
+        // that is one directory short.
+        let src = concat!(
+            "let a = include_str!(\n    \"../tests/fixtures/a.json\"\n);\n",
+            "let b = include_bytes!(\"data/b.bin\");\n",
+            "let c = include_str!(r#\"../c.txt\"#);\n",
+            "let d = include_str!(\"/abs/d.txt\");\n",
+            "include!(\n    \"gen/e.rs\"\n);\n",
+        );
+        let out = rebase_include_macro_paths(src, "../");
+        assert!(out.contains("\"../../tests/fixtures/a.json\""), "got:\n{out}");
+        assert!(out.contains("\"../data/b.bin\""), "got:\n{out}");
+        assert!(out.contains("r#\"../../c.txt\"#"), "got:\n{out}");
+        assert!(out.contains("\"/abs/d.txt\""), "got:\n{out}");
+        assert!(out.contains("\"../gen/e.rs\""), "got:\n{out}");
     }
 }
