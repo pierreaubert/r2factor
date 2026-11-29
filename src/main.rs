@@ -637,9 +637,7 @@ fn main() -> Result<()> {
                 }),
             };
             if write {
-                if file.is_dir() {
-                    r2factor::run_split(&file, opts)?;
-                } else if verify {
+                if file.is_dir() || verify {
                     r2factor::run_split(&file, opts)?;
                 } else {
                     r2factor::pipeline::split_write_tree_with_output(&file, opts)?;

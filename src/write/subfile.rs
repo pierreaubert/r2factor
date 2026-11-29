@@ -231,9 +231,7 @@ fn make_foreign_items_visible_to_siblings(src: &str) -> String {
             _ => {}
         }
     }
-    changed
-        .then(|| file.to_token_stream().to_string())
-        .unwrap_or_else(|| src.to_string())
+    if changed { file.to_token_stream().to_string() } else { src.to_string() }
 }
 
 fn add_bucket_scope_import_to_inline_module(src: &str) -> String {

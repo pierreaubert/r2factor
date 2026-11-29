@@ -1041,9 +1041,7 @@ fn filter_facade_uses(
             if !use_tree_has_reexported_binding(&item.tree, reexported_names) {
                 return Some(use_item.source.clone());
             }
-            let Some(tree) = filter_reexported_use_tree(item.tree, reexported_names) else {
-                return None;
-            };
+            let tree = filter_reexported_use_tree(item.tree, reexported_names)?;
             item.tree = tree;
             Some(item.to_token_stream().to_string())
         })

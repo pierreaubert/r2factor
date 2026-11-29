@@ -1173,8 +1173,8 @@ fn rebase_use_tree_super_for_cross_imports(
 ) {
     match tree {
         syn::UseTree::Name(name) => {
-            if inside_super {
-                if let Some(bucket) = name_to_bucket.get(&name.ident.to_string()) {
+            if inside_super
+                && let Some(bucket) = name_to_bucket.get(&name.ident.to_string()) {
                     let bucket_ident = syn::Ident::new(bucket, name.ident.span());
                     let name_ident = name.ident.clone();
                     *tree = syn::UseTree::Path(syn::UsePath {
@@ -1183,11 +1183,10 @@ fn rebase_use_tree_super_for_cross_imports(
                         tree: Box::new(syn::UseTree::Name(syn::UseName { ident: name_ident })),
                     });
                 }
-            }
         }
         syn::UseTree::Rename(rename) => {
-            if inside_super {
-                if let Some(bucket) = name_to_bucket.get(&rename.ident.to_string()) {
+            if inside_super
+                && let Some(bucket) = name_to_bucket.get(&rename.ident.to_string()) {
                     let bucket_ident = syn::Ident::new(bucket, rename.ident.span());
                     let name_ident = rename.ident.clone();
                     let alias = rename.rename.clone();
@@ -1201,7 +1200,6 @@ fn rebase_use_tree_super_for_cross_imports(
                         })),
                     });
                 }
-            }
         }
         syn::UseTree::Path(path) => {
             if path.ident == "super" {
