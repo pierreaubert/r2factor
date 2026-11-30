@@ -14,19 +14,6 @@ use super::proc_macro_entry;
 use super::rename;
 use super::uses;
 
-/// Sentinel emitted as the first line of the auto-generated facade. We refuse
-/// to split a file that contains it in its first few lines: feeding the
-/// facade back into `r2factor` would parse only the `mod`/`use` declarations
-/// and regenerate a different facade, then stale-file cleanup would delete the
-/// previously-generated sub-files. We don't want that.
-pub(in super::super) const FACADE_MARKER: &str =
-    "// r2factor:facade — do not pass this file back into r2factor";
-
-/// Substring searched for inside the marker line. Centralized here so the
-/// detection rule lives next to the emission rule — if `FACADE_MARKER`
-/// changes shape later, callers don't drift.
-pub(super) const FACADE_MARKER_NEEDLE: &str = "r2factor:facade";
-
 pub(super) fn should_split_in_place(parent: &Path, original: &Path, target_dir_name: &str) -> bool {
     !parent.join(target_dir_name).is_dir() && directory_contains_only_target_file(parent, original)
 }

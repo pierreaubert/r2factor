@@ -3,14 +3,13 @@
 use crate::promote::line_col_to_byte_offset;
 use std :: collections :: { HashSet } ;
 use syn::visit::{self, Visit};
-use super::action;
-use super::types::Action;
-use super::types::UseRootEdit;
+use super::super::types::Action;
+use super::super::types::UseRootEdit;
 
-pub(super) struct PathRootEditCollector<'a> {
-    pub(super) src: &'a str,
-    pub(super) local_module_roots: &'a HashSet<String>,
-    pub(super) edits: Vec<UseRootEdit>,
+pub(crate) struct PathRootEditCollector<'a> {
+    pub(crate) src: &'a str,
+    pub(crate) local_module_roots: &'a HashSet<String>,
+    pub(crate) edits: Vec<UseRootEdit>,
 }
 
 impl<'ast> Visit<'ast> for PathRootEditCollector<'_> {

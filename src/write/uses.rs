@@ -25,22 +25,23 @@ mod action;
 mod any;
 mod bucket;
 mod collect;
+mod collectors;
 mod filter;
-mod ident_collector;
 mod is;
 mod misc;
-mod path_root_collector;
-mod path_root_edit_collector;
 mod rebase;
 mod scan;
 mod types;
-mod use_;
-mod use_root_edit_collector;
+mod use_prelude;
+
+pub(crate) use collectors::{
+    ident_collector, path_root_collector, path_root_edit_collector, use_root_edit_collector,
+};
 #[cfg(test)]
 mod tests;
 
 pub use bucket::*;
-pub use path_root_collector::*;
+pub use collectors::path_root_collector::*;
 pub use rebase::*;
-pub use use_::*;
+pub use use_prelude::*;
 

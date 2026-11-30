@@ -28,11 +28,20 @@ const RESERVED: &[&str] = &[
 /// `r#` through every emit site (mod decl, pub use, cross-imports) and
 /// readers would have to remember which buckets are raw.
 pub fn escape_keyword(name: &str) -> String {
-    if RESERVED.contains(&name) {
-        format!("{name}_")
-    } else {
-        name.to_string()
+    if !RESERVED.contains(&name) {
+        return name.to_string();
     }
+    // Buckets named after keyword-prefixed items get the explicit noun of
+    // what the bucket's helpers operate on, instead of the bare
+    // keyword-plus-underscore stem (`use_.rs`, `macro_.rs`, … read as
+    // unfinished names).
+    match name {
+        "use" => return "use_prelude".to_string(),
+        "macro" => return "macro_names".to_string(),
+        "trait" => return "trait_methods".to_string(),
+        _ => {}
+    }
+    format!("{name}_")
 }
 
 /// Lower a Rust type name (`HttpClient`, `FooBar`) into a snake-cased module
@@ -138,6 +147,18 @@ mod tests {
         assert_eq!(type_to_module_name("Try"), "try_");
         assert_eq!(sanitize_module("match"), "match_");
         assert_eq!(sanitize_module("yield"), "yield_");
+    }
+
+    #[test]
+    fn keyword_buckets_get_explicit_names() {
+        assert_eq!(escape_keyword("use"), "use_prelude");
+        assert_eq!(type_to_module_name("use"), "use_prelude");
+        assert_eq!(sanitize_module("use"), "use_prelude");
+        assert_eq!(sanitize_module("Use"), "use_prelude");
+        assert_eq!(escape_keyword("macro"), "macro_names");
+        assert_eq!(sanitize_module("macro"), "macro_names");
+        assert_eq!(escape_keyword("trait"), "trait_methods");
+        assert_eq!(sanitize_module("trait"), "trait_methods");
     }
 
     #[test]

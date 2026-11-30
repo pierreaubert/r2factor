@@ -6,12 +6,10 @@ use quote::ToTokens;
 use std :: collections :: { HashSet } ;
 use syn::UseTree;
 use syn :: visit :: { Visit } ;
-use super::action;
-use super::bucket;
 use super::action::apply_use_root_edits;
 use super::path_root_edit_collector::PathRootEditCollector;
 use super::types::Action;
-use super::use_::use_root_action_for_ident;
+use super::action::use_root_action_for_ident;
 use super::use_root_edit_collector::UseRootEditCollector;
 
 /// Rewrite a single `use` item so it works from inside a sub-file. Sub-files

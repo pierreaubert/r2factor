@@ -6,7 +6,7 @@
 //! talk to.
 
 use crate::item::{ItemId, ParsedItem};
-use crate::plan::Plan;
+use crate::plan_type::Plan;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Pass signature matches `plan::build::Pass`. We run multiple rounds because

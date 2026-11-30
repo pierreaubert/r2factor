@@ -2,9 +2,9 @@
 
 use std :: collections :: { BTreeSet } ;
 use std :: path :: { Path } ;
-use super::misc::collect_crate_use_tree;
+use super::super::misc::collect_crate_use_tree;
 
-pub(super) fn crate_root_refs_in_source(source: &str) -> BTreeSet<String> {
+pub(crate) fn crate_root_refs_in_source(source: &str) -> BTreeSet<String> {
     let Ok(file) = syn::parse_file(source) else {
         return BTreeSet::new();
     };
@@ -15,8 +15,8 @@ pub(super) fn crate_root_refs_in_source(source: &str) -> BTreeSet<String> {
     visitor.refs
 }
 
-pub(super) struct CrateRootRefVisitor {
-    pub(super) refs: BTreeSet<String>,
+pub(crate) struct CrateRootRefVisitor {
+    pub(crate) refs: BTreeSet<String>,
 }
 
 impl<'ast> syn::visit::Visit<'ast> for CrateRootRefVisitor {

@@ -1,4 +1,4 @@
-use super::Plan;
+use crate::plan_type::Plan;
 use crate::carve::{carve_consts, carve_errors, carve_macros, carve_types};
 use crate::cluster::cluster_remaining;
 use crate::item::{ItemId, ItemKind, ParsedItem};

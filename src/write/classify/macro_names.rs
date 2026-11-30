@@ -2,11 +2,11 @@
 
 use crate :: item :: { ItemId , ItemKind , ParsedItem } ;
 use std :: collections :: { BTreeMap } ;
-use super::bucket;
+use super::super::bucket;
 use super::is::is_macro_rules_definition_source;
-use super::misc::thread_local_static_names;
+use super::super::misc::thread_local_static_names;
 
-pub(super) fn macro_defined_names_by_source(
+pub(crate) fn macro_defined_names_by_source(
     assignments: &BTreeMap<String, Vec<ItemId>>,
     by_id: &BTreeMap<ItemId, &ParsedItem>,
     stem: &str,
@@ -27,7 +27,7 @@ pub(super) fn macro_defined_names_by_source(
     out
 }
 
-pub(super) fn macro_defined_names(source: &str) -> Vec<String> {
+pub(crate) fn macro_defined_names(source: &str) -> Vec<String> {
     if is_macro_rules_definition_source(source) {
         return Vec::new();
     }
@@ -48,7 +48,7 @@ pub(super) fn macro_defined_names(source: &str) -> Vec<String> {
     out
 }
 
-pub(super) fn macro_item_names(tokens: &proc_macro2::TokenStream) -> Vec<String> {
+pub(crate) fn macro_item_names(tokens: &proc_macro2::TokenStream) -> Vec<String> {
     use proc_macro2::TokenTree;
 
     let mut out = Vec::new();
@@ -86,7 +86,7 @@ pub(super) fn macro_item_names(tokens: &proc_macro2::TokenStream) -> Vec<String>
     out
 }
 
-pub(super) fn macro_fn_names(tokens: &proc_macro2::TokenStream) -> Vec<String> {
+pub(crate) fn macro_fn_names(tokens: &proc_macro2::TokenStream) -> Vec<String> {
     use proc_macro2::TokenTree;
 
     let mut out = Vec::new();

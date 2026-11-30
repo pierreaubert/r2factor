@@ -8,7 +8,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{SystemTime, UNIX_EPOCH};
-use crate::pipeline::SplitWriteTree;
+use crate::write::SplitWriteTree;
 use crate::write::WriteReport;
 
 mod cargo_invocation;

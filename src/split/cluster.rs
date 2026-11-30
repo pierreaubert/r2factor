@@ -1,6 +1,6 @@
 use crate::item::{ItemId, ItemKind, ParsedItem};
 use crate::names::type_to_module_name;
-use crate::plan::Plan;
+use crate::plan_type::Plan;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Type-centric clustering: each remaining item is grouped by the type it

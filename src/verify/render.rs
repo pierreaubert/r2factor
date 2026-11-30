@@ -2,16 +2,16 @@
 
 use std::fmt;
 use std :: path :: { Path } ;
-use crate::pipeline::SplitWriteTree;
+use crate::write::SplitWriteTree;
 use super::manifest;
 use super::rollback;
-use super::cargo_verify_failure::CargoVerifyFailure;
-use super::types::SplitRollbackReport;
+use super::types::{CargoVerifyFailedCommand, SplitRollbackReport};
 
 pub(super) fn render_bug_report(
     file: &Path,
     trees: Option<&[SplitWriteTree]>,
-    failure: &CargoVerifyFailure,
+    manifest: Option<&Path>,
+    failed: &CargoVerifyFailedCommand,
     rollback: &SplitRollbackReport,
 ) -> String {
     use std::fmt::Write as _;
@@ -27,14 +27,14 @@ pub(super) fn render_bug_report(
     let _ = writeln!(out, "## Input");
     let _ = writeln!(out);
     let _ = writeln!(out, "- file: `{}`", file.display());
-    if let Some(manifest) = &failure.manifest {
+    if let Some(manifest) = manifest {
         let _ = writeln!(out, "- manifest: `{}`", manifest.display());
     }
     let _ = writeln!(out);
     let _ = writeln!(out, "## Failed Command");
     let _ = writeln!(out);
-    let _ = writeln!(out, "- command: `{}`", failure.failed.argv.join(" "));
-    let _ = writeln!(out, "- status: `{}`", failure.failed.status);
+    let _ = writeln!(out, "- command: `{}`", failed.argv.join(" "));
+    let _ = writeln!(out, "- status: `{}`", failed.status);
     let _ = writeln!(out);
     let _ = writeln!(out, "## Rollback");
     let _ = writeln!(out);
@@ -81,8 +81,8 @@ pub(super) fn render_bug_report(
     let _ = writeln!(out, "## Stdout");
     let _ = writeln!(out);
     let _ = writeln!(out, "```text");
-    out.push_str(&failure.failed.stdout);
-    if !failure.failed.stdout.ends_with('\n') {
+    out.push_str(&failed.stdout);
+    if !failed.stdout.ends_with('\n') {
         let _ = writeln!(out);
     }
     let _ = writeln!(out, "```");
@@ -90,8 +90,8 @@ pub(super) fn render_bug_report(
     let _ = writeln!(out, "## Stderr");
     let _ = writeln!(out);
     let _ = writeln!(out, "```text");
-    out.push_str(&failure.failed.stderr);
-    if !failure.failed.stderr.ends_with('\n') {
+    out.push_str(&failed.stderr);
+    if !failed.stderr.ends_with('\n') {
         let _ = writeln!(out);
     }
     let _ = writeln!(out, "```");

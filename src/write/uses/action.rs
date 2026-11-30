@@ -5,7 +5,6 @@ use std :: collections :: { HashSet } ;
 use syn::UseTree;
 use super::types::Action;
 use super::types::UseRootEdit;
-use super::use_::use_root_action_inner;
 
 pub(super) fn nested_use_root_action<'a>(
     tree: &'a UseTree,
@@ -37,5 +36,34 @@ pub(super) fn apply_use_root_edits(src: &str, mut edits: Vec<UseRootEdit>) -> St
         }
     }
     out
+}
+
+pub(super) fn use_root_action_inner<'a>(
+    tree: &'a UseTree,
+    local_module_roots: &HashSet<String>,
+    rebase_super: bool,
+) -> Option<(&'a Ident, Action)> {
+    let root_ident = match tree {
+        UseTree::Path(p) => &p.ident,
+        UseTree::Name(n) => &n.ident,
+        UseTree::Rename(r) => &r.ident,
+        _ => return None,
+    };
+    let ident_str = root_ident.to_string();
+    let action = use_root_action_for_ident(&ident_str, local_module_roots, rebase_super)?;
+    Some((root_ident, action))
+}
+
+pub(super) fn use_root_action_for_ident(
+    ident: &str,
+    local_module_roots: &HashSet<String>,
+    rebase_super: bool,
+) -> Option<Action> {
+    match ident {
+        "super" if rebase_super => Some(Action::WrapSuper),
+        "self" => Some(Action::ReplaceSelfWithSuper),
+        root if local_module_roots.contains(root) => Some(Action::WrapSuper),
+        _ => None,
+    }
 }
 

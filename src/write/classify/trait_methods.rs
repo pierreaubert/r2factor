@@ -3,10 +3,10 @@
 use crate :: item :: { ItemId , ItemKind , ParsedItem } ;
 use crate :: promote :: { cfg_attrs_of } ;
 use std :: collections :: { BTreeMap } ;
-use super::bucket;
-use super::types::TraitMethodImport;
+use super::super::bucket;
+use super::super::types::TraitMethodImport;
 
-pub(super) fn trait_method_imports_by_method(
+pub(crate) fn trait_method_imports_by_method(
     assignments: &BTreeMap<String, Vec<ItemId>>,
     by_id: &BTreeMap<ItemId, &ParsedItem>,
     stem: &str,
@@ -40,7 +40,7 @@ pub(super) fn trait_method_imports_by_method(
     out
 }
 
-pub(super) fn trait_method_names(source: &str) -> Vec<String> {
+pub(crate) fn trait_method_names(source: &str) -> Vec<String> {
     let Ok(syn::Item::Trait(item)) = syn::parse_str::<syn::Item>(source) else {
         return Vec::new();
     };

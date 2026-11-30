@@ -12,11 +12,11 @@ use std::fmt::Write;
 /// Render one `<bucket>.rs` body. Items are emitted in original source order
 /// so the diff is easy to follow; `use` items are skipped here because they
 /// already live in the shared prelude block at the top. Items whose id is
-/// in `promote` are rewritten with a `pub(super)` visibility prefix.
+/// in `promote` are rewritten with a `pub(crate)` visibility prefix.
 /// `imports` carries the explicit `use super::<src>::<name>;` lines this
 /// bucket needs so the bare-name references to *promoted* items in other
 /// sub-buckets still resolve (since `pub use <bkt>::*;` only re-exports
-/// `pub` items, the wildcard chain doesn't reach `pub(super)` items).
+/// `pub` items, the wildcard chain doesn't reach `pub(crate)` items).
 #[allow(clippy::too_many_arguments)]
 pub fn render_sub_file(
     module: &str,
@@ -109,10 +109,10 @@ pub fn render_sub_file(
             buf.push_str("\n\n");
             continue;
         }
-        // 1) Preserve the original `pub(super)` horizon before adding any
+        // 1) Preserve the original `pub(crate)` horizon before adding any
         //    new splitter-local visibility. This catches nested visibilities
         //    such as inherent impl methods and struct fields, while keeping
-        //    newly introduced `pub(super)` lifts scoped to the facade.
+        //    newly introduced `pub(crate)` lifts scoped to the facade.
         let original_scope_rebased = rebase_pub_super_in_subfile(&it.source);
         let after_vis = if crate_promote.contains(&id) {
             add_pub_crate(&original_scope_rebased)
@@ -217,15 +217,15 @@ fn make_foreign_items_visible_to_siblings(src: &str) -> String {
             syn::ForeignItem::Fn(function)
                 if matches!(function.vis, syn::Visibility::Inherited) =>
             {
-                function.vis = syn::parse_quote!(pub(super));
+                function.vis = syn::parse_quote!(pub(crate));
                 changed = true;
             }
             syn::ForeignItem::Static(stat) if matches!(stat.vis, syn::Visibility::Inherited) => {
-                stat.vis = syn::parse_quote!(pub(super));
+                stat.vis = syn::parse_quote!(pub(crate));
                 changed = true;
             }
             syn::ForeignItem::Type(ty) if matches!(ty.vis, syn::Visibility::Inherited) => {
-                ty.vis = syn::parse_quote!(pub(super));
+                ty.vis = syn::parse_quote!(pub(crate));
                 changed = true;
             }
             _ => {}
@@ -544,7 +544,7 @@ mod tests {
             is_cfg_test: false,
             line_start: 1,
             line_end: 10,
-            source: r##"pub(super) mod ensure {
+            source: r##"pub(crate) mod ensure {
     /// ```
     /// # use sp_arithmetic::{
     ///     traits::EnsureSub, ArithmeticError};

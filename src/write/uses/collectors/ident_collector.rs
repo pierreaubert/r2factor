@@ -4,11 +4,11 @@ use proc_macro2::Ident;
 use quote::ToTokens;
 use std :: collections :: { HashSet } ;
 use syn::visit::{self, Visit};
-use super::scan::scan_attr_tokens;
-use super::scan::scan_macro_tokens;
+use super::super::scan::scan_attr_tokens;
+use super::super::scan::scan_macro_tokens;
 
-pub(super) struct IdentCollector {
-    pub(super) found: HashSet<String>,
+pub(crate) struct IdentCollector {
+    pub(crate) found: HashSet<String>,
 }
 
 impl<'ast> Visit<'ast> for IdentCollector {
@@ -17,12 +17,12 @@ impl<'ast> Visit<'ast> for IdentCollector {
     }
 
     fn visit_attribute(&mut self, attr: &'ast syn::Attribute) {
-        scan_attr_tokens(&attr.meta.to_token_stream(), self);
+        scan_attr_tokens(&attr.meta.to_token_stream(), &mut self.found);
     }
 
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
         visit::visit_path(self, &mac.path);
-        scan_macro_tokens(&mac.tokens, self);
+        scan_macro_tokens(&mac.tokens, &mut self.found);
     }
 }
 

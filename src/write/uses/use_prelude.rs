@@ -4,35 +4,13 @@ use crate :: item :: { ItemKind , ParsedItem } ;
 use proc_macro2::Ident;
 use std :: collections :: { HashSet } ;
 use syn::UseTree;
-use super::action;
-use super::any;
-use super::collect;
-use super::rebase;
-use super::collect::collect_tree;
+pub use super::collect::use_bindings;
 use super::filter::filter_use_for;
 use super::is::is_type_like_ident;
 use super::misc::GLOB;
 use super::misc::glob_prelude_hint_is_used;
 use super::misc::root_of_tree;
 use super::rebase::rebase_use_for_subfile_with_local_roots;
-use super::types::Action;
-
-/// Names a `use` item brings into the local scope.
-///
-/// `use foo::Bar;`         -> ["Bar"]
-/// `use foo::{Bar, Baz};`  -> ["Bar", "Baz"]
-/// `use foo::Bar as Qux;`  -> ["Qux"]
-/// `use foo::*;`           -> ["*"]   (sentinel; treat as wildcard match)
-pub fn use_bindings(use_item: &ParsedItem) -> Vec<String> {
-    debug_assert!(matches!(use_item.kind, ItemKind::Use));
-    let parsed: syn::ItemUse = match syn::parse_str(&use_item.source) {
-        Ok(p) => p,
-        Err(_) => return Vec::new(),
-    };
-    let mut out = Vec::new();
-    collect_tree(&parsed.tree, None, &mut out);
-    out
-}
 
 pub fn use_roots(use_item: &ParsedItem) -> Vec<String> {
     debug_assert!(matches!(use_item.kind, ItemKind::Use));
@@ -94,33 +72,3 @@ pub fn render_uses_for_with_local_roots(
         .collect::<Vec<_>>()
         .join("\n")
 }
-
-pub(super) fn use_root_action_inner<'a>(
-    tree: &'a UseTree,
-    local_module_roots: &HashSet<String>,
-    rebase_super: bool,
-) -> Option<(&'a Ident, Action)> {
-    let root_ident = match tree {
-        UseTree::Path(p) => &p.ident,
-        UseTree::Name(n) => &n.ident,
-        UseTree::Rename(r) => &r.ident,
-        _ => return None,
-    };
-    let ident_str = root_ident.to_string();
-    let action = use_root_action_for_ident(&ident_str, local_module_roots, rebase_super)?;
-    Some((root_ident, action))
-}
-
-pub(super) fn use_root_action_for_ident(
-    ident: &str,
-    local_module_roots: &HashSet<String>,
-    rebase_super: bool,
-) -> Option<Action> {
-    match ident {
-        "super" if rebase_super => Some(Action::WrapSuper),
-        "self" => Some(Action::ReplaceSelfWithSuper),
-        root if local_module_roots.contains(root) => Some(Action::WrapSuper),
-        _ => None,
-    }
-}
-

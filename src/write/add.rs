@@ -32,8 +32,8 @@ use super::include::included_facade_items;
 use super::is::force_facade_pinned_items;
 use super::is::is_r2factor_facade;
 use super::is::is_super_glob_use;
-use super::macro_::macro_defined_names;
-use super::macro_::macro_defined_names_by_source;
+use super::macro_names::macro_defined_names;
+use super::macro_names::macro_defined_names_by_source;
 use super::misc::compute_bucket_renames;
 use super::misc::facade_defined_items;
 use super::misc::foreign_defined_items;
@@ -46,14 +46,14 @@ use super::rename::rename_assignments;
 use super::rename::rename_cross_imports;
 use super::rename::rename_facade_imports;
 use super::split_layout::SplitLayout;
-use super::trait_::trait_method_imports_by_method;
+use super::trait_methods::trait_method_imports_by_method;
 use super::types::ParentGeneratedItemImport;
 use super::types::RemovedFileBackup;
 use super::types::TraitMethodImport;
 use super::types::WriteOptions;
 use super::types::WriteReport;
 use super::types::parent_generated_sibling_items;
-use super::use_::existing_sibling_super_imports;
+use super::use_sibling_imports::existing_sibling_super_imports;
 
 fn add_existing_sibling_facade_imports(
     promote: &mut BTreeSet<ItemId>,
@@ -508,7 +508,7 @@ pub fn write_plan(
         &facade_primary,
         &sub_modules,
         &reexport_modules,
-        layout.facade_path_prefix.as_deref(),
+        layout.facade_path_prefix(),
         &proc_macro_exports,
         &crate_root_imports,
         &promote,

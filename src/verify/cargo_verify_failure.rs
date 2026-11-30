@@ -5,9 +5,7 @@ use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std :: process :: { Output } ;
-use crate::pipeline::SplitWriteTree;
-use super::manifest;
-use super::rollback;
+use crate::write::SplitWriteTree;
 use super::cargo_invocation::CargoInvocation;
 use super::misc::unique_bug_report_path;
 use super::render::render_bug_report;
@@ -17,9 +15,9 @@ use super::types::SplitRollbackReport;
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct CargoVerifyFailure {
-    pub manifest: Option<PathBuf>,
-    pub completed: Vec<CargoVerifyCommand>,
-    pub failed: CargoVerifyFailedCommand,
+    pub(crate) manifest: Option<PathBuf>,
+    pub(crate) completed: Vec<CargoVerifyCommand>,
+    pub(crate) failed: CargoVerifyFailedCommand,
 }
 
 pub(super) fn write_bug_report(
@@ -31,7 +29,10 @@ pub(super) fn write_bug_report(
     let dir = bug_report_dir(file, failure);
     fs::create_dir_all(&dir)?;
     let path = unique_bug_report_path(&dir)?;
-    fs::write(&path, render_bug_report(file, trees, failure, rollback))?;
+    fs::write(
+        &path,
+        render_bug_report(file, trees, failure.manifest.as_deref(), failure.failed(), rollback),
+    )?;
     Ok(path)
 }
 
@@ -47,6 +48,18 @@ pub(super) fn bug_report_dir(file: &Path, failure: &CargoVerifyFailure) -> PathB
 }
 
 impl CargoVerifyFailure {
+    pub fn failed(&self) -> &CargoVerifyFailedCommand {
+        &self.failed
+    }
+
+    pub fn manifest(&self) -> Option<&Path> {
+        self.manifest.as_deref()
+    }
+
+    pub fn completed(&self) -> &[CargoVerifyCommand] {
+        &self.completed
+    }
+
     pub(crate) fn for_command_output(
         manifest: Option<PathBuf>,
         completed: Vec<CargoVerifyCommand>,

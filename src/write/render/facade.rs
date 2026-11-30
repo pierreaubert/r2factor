@@ -114,7 +114,7 @@ pub fn render_facade(
         buf.push('\n');
     }
 
-    // Imports the facade itself needs for `pub(super)` items in sub-buckets
+    // Imports the facade itself needs for `pub(crate)` items in sub-buckets
     // that its primary code references. `pub use {m}::*;` above only re-
     // exports `pub` items, so without these explicit lines the bare names
     // would fail to resolve at facade scope.

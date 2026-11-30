@@ -1,4 +1,4 @@
-use super::Plan;
+use crate::plan_type::Plan;
 use crate::item::{ItemId, ItemKind, ParsedItem};
 use serde::Serialize;
 use std::collections::BTreeMap;

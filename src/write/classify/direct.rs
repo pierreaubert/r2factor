@@ -2,9 +2,9 @@
 
 use std :: collections :: { BTreeSet } ;
 use std :: path :: { Path } ;
-use super::rename;
+use super::super::rename;
 
-pub(super) fn direct_super_use_bindings(tree: &syn::UseTree, out: &mut BTreeSet<String>) {
+pub(crate) fn direct_super_use_bindings(tree: &syn::UseTree, out: &mut BTreeSet<String>) {
     match tree {
         syn::UseTree::Path(path) if path.ident == "super" => {
             direct_super_use_tail_bindings(&path.tree, out);
@@ -18,7 +18,7 @@ pub(super) fn direct_super_use_bindings(tree: &syn::UseTree, out: &mut BTreeSet<
     }
 }
 
-pub(super) fn direct_super_use_tail_bindings(tree: &syn::UseTree, out: &mut BTreeSet<String>) {
+pub(crate) fn direct_super_use_tail_bindings(tree: &syn::UseTree, out: &mut BTreeSet<String>) {
     match tree {
         syn::UseTree::Name(name) => {
             out.insert(name.ident.to_string());
@@ -37,13 +37,25 @@ pub(super) fn direct_super_use_tail_bindings(tree: &syn::UseTree, out: &mut BTre
     }
 }
 
-pub(super) fn direct_tree_has_reexported_binding(tree: &syn::UseTree, names: &BTreeSet<String>) -> bool {
+pub(crate) fn direct_tree_has_reexported_binding(tree: &syn::UseTree, names: &BTreeSet<String>) -> bool {
     match tree {
         syn::UseTree::Name(name) => names.contains(name.ident.to_string().as_str()),
         syn::UseTree::Group(group) => group
             .items
             .iter()
             .any(|tree| direct_tree_has_reexported_binding(tree, names)),
+        _ => false,
+    }
+}
+
+pub(crate) fn use_tree_has_super_glob(tree: &syn::UseTree) -> bool {
+    match tree {
+        syn::UseTree::Path(path) if path.ident == "super" => {
+            matches!(path.tree.as_ref(), syn::UseTree::Glob(_))
+                || use_tree_has_super_glob(path.tree.as_ref())
+        }
+        syn::UseTree::Path(path) => use_tree_has_super_glob(path.tree.as_ref()),
+        syn::UseTree::Group(group) => group.items.iter().any(use_tree_has_super_glob),
         _ => false,
     }
 }

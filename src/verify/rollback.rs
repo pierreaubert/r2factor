@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::io;
-use crate::pipeline::SplitWriteTree;
+use crate::write::SplitWriteTree;
 use crate::write::WriteReport;
 use super::types::SplitRollbackReport;
 use super::types::remove_generated_child_backup;

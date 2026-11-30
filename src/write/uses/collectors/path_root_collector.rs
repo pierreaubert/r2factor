@@ -15,7 +15,7 @@ pub fn path_roots_in_source(src: &str) -> HashSet<String> {
 }
 
 struct PathRootCollector {
-    pub(super) roots: HashSet<String>,
+    pub(crate) roots: HashSet<String>,
 }
 
 impl<'ast> Visit<'ast> for PathRootCollector {

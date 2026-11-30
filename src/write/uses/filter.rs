@@ -5,11 +5,10 @@ use proc_macro2::Ident;
 use quote::ToTokens;
 use std :: collections :: { HashSet } ;
 use syn::UseTree;
-use super::collect;
 use super::any::binding_is_used;
 use super::any::trait_method_hint_is_used;
 use super::misc::GLOB;
-use super::use_::use_bindings;
+use super::collect::use_bindings;
 
 pub(super) fn filter_use_for(
     use_item: &ParsedItem,

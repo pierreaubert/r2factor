@@ -6,8 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use super::backup;
 use super::facade;
-use super::is::visible_top_level_item_import;
-use super::misc::same_path;
+use super::misc::{cfg_attrs_from_attrs, same_path};
 
 #[derive(Clone, Copy, Debug)]
 pub struct WriteOptions {
@@ -24,6 +23,12 @@ pub struct WriteReport {
     pub target_dir: Option<PathBuf>,
     pub written_files: Vec<PathBuf>,
     pub facade: PathBuf,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct SplitWriteTree {
+    pub report: WriteReport,
+    pub children: Vec<SplitWriteTree>,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -50,6 +55,40 @@ pub(super) struct TraitMethodImport {
     pub(super) name: String,
     pub(super) item_id: ItemId,
     pub(super) cfg_attrs: Vec<String>,
+}
+
+fn visible_top_level_item_import(item: &syn::Item) -> Option<(String, Vec<String>)> {
+    let (name, visibility, attrs) = match item {
+        syn::Item::Const(item) => (&item.ident, &item.vis, &item.attrs),
+        syn::Item::Enum(item) => (&item.ident, &item.vis, &item.attrs),
+        syn::Item::Fn(item) => (&item.sig.ident, &item.vis, &item.attrs),
+        syn::Item::Static(item) => (&item.ident, &item.vis, &item.attrs),
+        syn::Item::Struct(item) => (&item.ident, &item.vis, &item.attrs),
+        syn::Item::Trait(item) => (&item.ident, &item.vis, &item.attrs),
+        syn::Item::Type(item) => (&item.ident, &item.vis, &item.attrs),
+        syn::Item::Union(item) => (&item.ident, &item.vis, &item.attrs),
+        _ => return None,
+    };
+    if !is_visible_from_descendant(visibility) {
+        return None;
+    }
+    Some((name.to_string(), cfg_attrs_from_attrs(attrs)))
+}
+
+fn is_visible_from_descendant(vis: &syn::Visibility) -> bool {
+    match vis {
+        syn::Visibility::Public(_) => true,
+        syn::Visibility::Restricted(restricted) => {
+            let segments: Vec<String> = restricted
+                .path
+                .segments
+                .iter()
+                .map(|segment| segment.ident.to_string())
+                .collect();
+            segments != ["self"]
+        }
+        syn::Visibility::Inherited => false,
+    }
 }
 
 pub(super) fn parent_generated_sibling_items(

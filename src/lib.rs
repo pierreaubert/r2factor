@@ -1,29 +1,20 @@
-pub mod backups;
-pub mod carve;
-pub mod cluster;
-pub mod combine;
-pub mod consolidate;
-pub mod discover;
-pub mod flatten;
-pub mod global_plan;
-pub mod graph;
-pub mod health;
+pub mod global;
 pub mod item;
 pub mod llm;
 pub mod mcp;
-pub mod names;
 pub mod pipeline;
 pub mod plan;
-pub mod promote;
-pub mod refactor;
-pub mod refine;
-pub mod rewrite;
-pub mod spec;
-pub mod symbol_graph;
+pub(crate) mod plan_type;
+pub mod split;
 pub mod tokensave;
 pub mod verify;
-pub mod workspace_model;
 pub mod write;
+
+pub use global::{
+    backups, discover, global_plan, graph, health, refactor, rewrite, spec, symbol_graph,
+    workspace_model,
+};
+pub use split::{carve, cluster, combine, consolidate, flatten, names, promote, refine};
 
 pub use pipeline::run_split;
 

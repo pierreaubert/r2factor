@@ -22,33 +22,27 @@ use facade::render_facade;
 use preamble::extract_inner_attrs;
 use subfile::render_sub_file;
 
-mod backup;
-mod facade;
-mod preamble;
-mod proc_macro_entry;
-mod subfile;
+mod classify;
+mod render;
 mod uses;
+
+pub(crate) use classify::{crate_root_ref_visitor, direct, is, macro_names, trait_methods, use_sibling_imports};
+pub(crate) use render::{backup, facade, preamble, proc_macro_entry, subfile};
 
 mod add;
 mod bucket;
-mod crate_root_ref_visitor;
-mod direct;
 mod external;
 mod filter;
 mod include;
-mod is;
-mod macro_;
 mod misc;
 mod rename;
 mod split_layout;
-mod trait_;
 mod types;
-mod use_;
 #[cfg(test)]
 mod tests;
 
 pub use add::*;
-pub use is::*;
+pub use classify::is::*;
 pub use misc::*;
 pub use types::*;
 

@@ -1,5 +1,5 @@
 use crate::item::{ItemId, ItemKind, ItemVis, ParsedItem};
-use crate::plan::Plan;
+use crate::plan_type::Plan;
 use std::collections::BTreeSet;
 
 /// `macro_rules!` definitions → `macros`. They must be defined before use,

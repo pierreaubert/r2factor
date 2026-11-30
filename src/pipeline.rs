@@ -10,6 +10,8 @@ use crate::plan::{self, Plan};
 use crate::tokensave::{CrossFileEvidence, Tokensave};
 use crate::verify;
 use crate::write::{self, WriteReport};
+
+pub use crate::write::SplitWriteTree;
 use anyhow::Result;
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -26,12 +28,6 @@ pub fn run_split(path: &Path, opts: SplitOptions) -> Result<()> {
         verify_file_split_if_package(path, &tree, true)?;
     }
     Ok(())
-}
-
-#[derive(Debug, serde::Serialize)]
-pub struct SplitWriteTree {
-    pub report: WriteReport,
-    pub children: Vec<SplitWriteTree>,
 }
 
 pub fn split_write_tree(path: &Path, opts: SplitOptions) -> Result<SplitWriteTree> {

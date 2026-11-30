@@ -3,13 +3,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std :: path :: { Path } ;
-use super::direct::direct_super_use_bindings;
-use super::direct::direct_tree_has_reexported_binding;
-use super::misc::same_path;
-use super::split_layout::SplitLayout;
-use super::types::ExistingSiblingImports;
+use super::direct::{direct_super_use_bindings, direct_tree_has_reexported_binding, use_tree_has_super_glob};
+use super::super::misc::same_path;
+use super::super::split_layout::SplitLayout;
+use super::super::types::ExistingSiblingImports;
 
-pub(super) fn existing_sibling_super_imports(
+pub(crate) fn existing_sibling_super_imports(
     original: &Path,
     target_dir: &Path,
     layout: &SplitLayout,
@@ -21,7 +20,7 @@ pub(super) fn existing_sibling_super_imports(
     // facade rather than under the generated target directory. A sibling
     // `use super::*;` is part of the root's API contract too, so inspect both
     // locations when the facade uses path-attributed children.
-    if layout.facade_path_prefix.is_some()
+    if layout.facade_path_prefix().is_some()
         && let Some(parent) = original.parent()
         && !same_path(parent, target_dir)
     {
@@ -67,7 +66,7 @@ pub(super) fn existing_sibling_super_imports(
     imports
 }
 
-pub(super) fn use_tree_has_reexported_binding(
+pub(crate) fn use_tree_has_reexported_binding(
     tree: &syn::UseTree,
     reexported_names: &BTreeMap<String, BTreeSet<String>>,
 ) -> bool {
@@ -79,18 +78,6 @@ pub(super) fn use_tree_has_reexported_binding(
             .items
             .iter()
             .any(|tree| use_tree_has_reexported_binding(tree, reexported_names)),
-        _ => false,
-    }
-}
-
-pub(super) fn use_tree_has_super_glob(tree: &syn::UseTree) -> bool {
-    match tree {
-        syn::UseTree::Path(path) if path.ident == "super" => {
-            matches!(path.tree.as_ref(), syn::UseTree::Glob(_))
-                || use_tree_has_super_glob(path.tree.as_ref())
-        }
-        syn::UseTree::Path(path) => use_tree_has_super_glob(path.tree.as_ref()),
-        syn::UseTree::Group(group) => group.items.iter().any(use_tree_has_super_glob),
         _ => false,
     }
 }

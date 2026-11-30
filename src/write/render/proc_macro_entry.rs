@@ -15,7 +15,7 @@ pub fn implementation_source(source: &str) -> Option<String> {
     item_fn.attrs.retain(|attr| !is_proc_macro_attr(attr));
     let original = item_fn.sig.ident.clone();
     item_fn.sig.ident = impl_ident(&original);
-    item_fn.vis = parse_quote!(pub(super));
+    item_fn.vis = parse_quote!(pub(crate));
     Some(item_fn.to_token_stream().to_string())
 }
 
