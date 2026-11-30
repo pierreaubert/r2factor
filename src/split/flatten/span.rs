@@ -3,7 +3,6 @@
 use proc_macro2::Span;
 use syn::spanned::Spanned;
 use crate::promote::line_col_to_byte_offset;
-use super::collect;
 
 pub(super) fn cfg_attr_sources(src: &str, m: &syn::ItemMod) -> Vec<String> {
     m.attrs

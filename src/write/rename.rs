@@ -3,7 +3,6 @@
 use crate :: item :: { ItemId } ;
 use crate :: promote :: { CrossImport } ;
 use std::collections::{BTreeMap, BTreeSet};
-use super::bucket;
 
 pub(super) fn rename_assignments(
     src: &BTreeMap<String, Vec<ItemId>>,

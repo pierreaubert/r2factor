@@ -4,7 +4,6 @@ use crate :: item :: { ParsedItem } ;
 use crate :: promote :: { CrossImport } ;
 use quote::ToTokens;
 use std::collections::{BTreeMap, BTreeSet};
-use std :: path :: { Path } ;
 use super::use_sibling_imports::use_tree_has_reexported_binding;
 
 /// A facade's `pub use child::*` makes public child items available in the

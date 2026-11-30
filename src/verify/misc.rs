@@ -3,7 +3,6 @@
 use anyhow::{Result, anyhow};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
-use super::manifest;
 
 pub(super) fn missing_workspace_member_manifest(stderr: &[u8]) -> Option<PathBuf> {
     let stderr = String::from_utf8_lossy(stderr);

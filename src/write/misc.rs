@@ -8,11 +8,6 @@ use std::collections::HashSet;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std :: path :: { Path } ;
-use super::bucket;
-use super::filter;
-use super::proc_macro_entry;
-use super::rename;
-use super::uses;
 
 pub(super) fn should_split_in_place(parent: &Path, original: &Path, target_dir_name: &str) -> bool {
     !parent.join(target_dir_name).is_dir() && directory_contains_only_target_file(parent, original)

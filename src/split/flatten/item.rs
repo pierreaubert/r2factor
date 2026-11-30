@@ -4,7 +4,6 @@ use anyhow :: { Context , Result } ;
 use std::collections::BTreeMap;
 use syn::spanned::Spanned;
 use crate::promote::line_col_to_byte_offset;
-use super::span;
 use super::misc::expand_to_line_bounds;
 use super::span::span_end;
 use super::span::span_start;

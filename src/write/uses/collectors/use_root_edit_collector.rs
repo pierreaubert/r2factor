@@ -9,7 +9,7 @@ use super::super::types::UseRootEdit;
 pub(crate) struct UseRootEditCollector<'a> {
     pub(crate) src: &'a str,
     pub(crate) local_module_roots: &'a HashSet<String>,
-    pub(crate) edits: Vec<UseRootEdit>,
+    pub(in crate::write::uses) edits: Vec<UseRootEdit>,
 }
 
 impl<'ast> Visit<'ast> for UseRootEditCollector<'_> {

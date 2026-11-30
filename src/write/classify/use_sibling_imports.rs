@@ -8,7 +8,7 @@ use super::super::misc::same_path;
 use super::super::split_layout::SplitLayout;
 use super::super::types::ExistingSiblingImports;
 
-pub(crate) fn existing_sibling_super_imports(
+pub(in crate::write) fn existing_sibling_super_imports(
     original: &Path,
     target_dir: &Path,
     layout: &SplitLayout,

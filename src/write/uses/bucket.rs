@@ -2,7 +2,7 @@
 
 use crate::item::{ItemId, ItemKind, ParsedItem};
 use std::collections::{BTreeMap, HashSet};
-use syn::visit::{self, Visit};
+use syn::visit::self;
 use super::ident_collector::IdentCollector;
 
 /// Every identifier referenced anywhere inside a chunk of Rust source.

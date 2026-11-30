@@ -2,14 +2,12 @@
 
 use crate::item::{ItemId, ItemVis, ParsedItem};
 use std::collections::{BTreeMap, BTreeSet};
-use super::collect;
-use super::item;
-use super::is::is_cross_importable;
 use super::is::is_facade_bucket;
 use super::item::cfg_attrs_of;
 use super::misc::needs_keyword_rewrite;
 use super::ref_context::RefContext;
 use super::types::CrossImport;
+use super::is::is_cross_importable;
 
 /// IDs of items that should be re-emitted with `pub(super)` instead of their
 /// original private visibility. We promote a target when:

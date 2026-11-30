@@ -2,7 +2,6 @@
 
 use crate :: item :: { ItemId , ItemKind , ParsedItem } ;
 use std :: collections :: { BTreeMap } ;
-use super::super::bucket;
 use super::is::is_macro_rules_definition_source;
 use super::super::misc::thread_local_static_names;
 

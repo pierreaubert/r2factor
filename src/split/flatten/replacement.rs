@@ -3,12 +3,10 @@
 use anyhow :: { Context , Result } ;
 use quote::ToTokens;
 use std::collections::BTreeMap;
-use super::collect;
-use super::item;
-use super::item::item_byte_range;
 use super::misc::dedent_inline_body;
 use super::span::cfg_attr_sources;
 use super::types::Replacement;
+use super::item::item_byte_range;
 
 pub(super) fn render_inline_mod_body(
     src: &str,

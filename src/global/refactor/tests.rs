@@ -4,6 +4,9 @@ use super::apply::apply_advisor_reply;
 use super::types::AdvisorMove;
 use super::types::AdvisorReply;
 
+use crate::discover::{Discovery, GlobalItemId};
+use std::fs;
+use std::collections::BTreeMap;
 use super :: * ; use crate :: spec :: { ModuleSpec , Pattern } ; fn advisor_fixture () -> (tempfile :: TempDir , Spec , Discovery , BTreeMap < GlobalItemId , global_plan :: ModuleAssignment > ,) { let tmp = tempfile :: tempdir () . unwrap () ; fs :: write (tmp . path () . join ("Cargo.toml") , r#"[package]
 name = "demo"
 version = "0.1.0"

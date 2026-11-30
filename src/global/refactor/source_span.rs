@@ -4,7 +4,6 @@ use anyhow :: { Context , Result } ;
 use std :: collections :: { BTreeSet } ;
 use std::fs;
 use std :: path :: { Path } ;
-use syn::spanned::Spanned;
 use super::types::SourceSpan;
 
 pub(super) fn remove_line_spans(src: &str, spans: &[SourceSpan]) -> String {

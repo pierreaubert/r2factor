@@ -2,7 +2,6 @@
 
 use std::path::{Path, PathBuf};
 use std :: process :: { Command } ;
-use super::manifest;
 
 pub(super) struct CargoInvocation {
     pub(super) subcommand: &'static str,

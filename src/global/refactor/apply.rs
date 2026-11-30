@@ -10,7 +10,6 @@ use anyhow :: { Context , Result } ;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use syn::spanned::Spanned;
 use super::advisor::advisor_payload;
 use super::migration_plan::file_path_from_plan;
 use super::misc::insert_unique_preamble_line;

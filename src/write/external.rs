@@ -5,7 +5,6 @@ use crate :: promote :: { CrossImport , cfg_attrs_of , needs_keyword_rewrite } ;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use super::filter;
 use super::crate_root_ref_visitor::crate_root_refs_in_source;
 
 pub(super) fn external_crate_root_imports(

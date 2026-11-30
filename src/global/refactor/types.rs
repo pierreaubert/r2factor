@@ -9,8 +9,6 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use syn::spanned::Spanned;
-use super::module;
 use super::misc::{needs_visibility_edit, starts_item_keyword};
 use super::module::module_decl_for_target;
 use super::module::module_name_for_target;

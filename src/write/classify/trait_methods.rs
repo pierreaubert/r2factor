@@ -3,10 +3,9 @@
 use crate :: item :: { ItemId , ItemKind , ParsedItem } ;
 use crate :: promote :: { cfg_attrs_of } ;
 use std :: collections :: { BTreeMap } ;
-use super::super::bucket;
 use super::super::types::TraitMethodImport;
 
-pub(crate) fn trait_method_imports_by_method(
+pub(in crate::write) fn trait_method_imports_by_method(
     assignments: &BTreeMap<String, Vec<ItemId>>,
     by_id: &BTreeMap<ItemId, &ParsedItem>,
     stem: &str,

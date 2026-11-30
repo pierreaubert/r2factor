@@ -3,7 +3,6 @@
 use crate :: item :: { ItemId , ParsedItem } ;
 use crate::plan::Plan;
 use std :: collections :: { BTreeMap } ;
-use super::collect;
 
 /// Precomputed lookups shared by [`compute_promotions`],
 /// [`compute_cross_imports`], and [`compute_facade_imports`]. Built once

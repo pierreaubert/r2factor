@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 use syn::spanned::Spanned;
 use syn :: visit :: { Visit } ;
-use super::span;
 use super::replacement::out_replacement;
 use super::span::span_range;
 use super::types::Replacement;

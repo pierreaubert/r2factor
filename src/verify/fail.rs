@@ -3,7 +3,6 @@
 use anyhow::{Result, anyhow};
 use std :: path :: { Path } ;
 use crate::write::SplitWriteTree;
-use super::rollback;
 use super::cargo_verify_failure::CargoVerifyFailure;
 use super::cargo_verify_failure::write_bug_report;
 use super::rollback::rollback_split_trees;

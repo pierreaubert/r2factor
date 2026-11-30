@@ -4,7 +4,6 @@ use crate :: item :: { ItemId , ParsedItem } ;
 use crate :: promote :: { CrossImport } ;
 use std::collections::HashSet;
 use std::collections::{BTreeMap, BTreeSet};
-use super::uses;
 
 /// Pick the subset of `all_uses` that the bucket actually references and
 /// render them joined by newlines. Each surviving `use` is rebased through

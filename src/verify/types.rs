@@ -3,8 +3,6 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use super::manifest;
-use super::rollback;
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct CargoVerifyReport {

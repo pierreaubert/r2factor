@@ -4,7 +4,6 @@
 use r2factor::{SplitOptions, run_split, write::WriteOptions};
 use std::fs;
 use std::process::Command;
-use super::misc;
 use super::compile::compile_check;
 use super::compile::compile_existing_lib;
 use super::compile::compile_proc_macro_root;

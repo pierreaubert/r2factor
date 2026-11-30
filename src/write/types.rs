@@ -4,8 +4,6 @@ use crate :: item :: { ItemId } ;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use super::backup;
-use super::facade;
 use super::misc::{cfg_attrs_from_attrs, same_path};
 
 #[derive(Clone, Copy, Debug)]
