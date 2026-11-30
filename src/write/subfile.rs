@@ -291,107 +291,139 @@ fn module_brace_byte_offsets(src: &str, module: &syn::ItemMod) -> Option<(usize,
 }
 
 fn rebase_include_macro_paths(src: &str, prefix: &str) -> String {
-    const MACROS: [&str; 3] = ["include_str!", "include_bytes!", "include!"];
-    let mut out = String::with_capacity(src.len());
-    let mut rest = src;
-    loop {
-        // Earliest macro invocation among the three. The invocation may be
-        // formatted across lines (`include_str!(\n    "../x.json"\n)`), so
-        // match the macro name only and then skip whitespace to the literal
-        // instead of requiring `!("` adjacency.
-        let found = MACROS
-            .iter()
-            .filter_map(|name| rest.find(name).map(|pos| (pos, *name)))
-            .min_by_key(|(pos, _)| *pos);
-        let Some((pos, name)) = found else {
-            out.push_str(rest);
-            break;
-        };
-        let after_name = &rest[pos + name.len()..];
-        let Some(literal) = include_literal_span(after_name) else {
-            // Not a plain string-literal invocation (e.g. `concat!(...)`);
-            // emit through the macro name and keep scanning after it.
-            out.push_str(&rest[..pos + name.len()]);
-            rest = after_name;
-            continue;
-        };
-        let path = &after_name[literal.content.clone()];
-        out.push_str(&rest[..pos + name.len()]);
-        out.push_str(&after_name[..literal.content.start]);
-        if !path.starts_with('/') {
-            out.push_str(prefix);
-        }
-        out.push_str(path);
-        rest = &after_name[literal.content.end..];
+    // Only real macro invocations are rebased. A text scan would also hit
+    // `include!` lookalikes inside string literals and comments — e.g. the
+    // demo sources embedded in a test file being split — and corrupt them.
+    let mut starts = include_literal_content_starts(src);
+    starts.sort_unstable();
+    starts.dedup();
+    let mut out = String::with_capacity(src.len() + starts.len() * prefix.len());
+    let mut last = 0;
+    for start in starts {
+        out.push_str(&src[last..start]);
+        out.push_str(prefix);
+        last = start;
     }
+    out.push_str(&src[last..]);
     out
 }
 
-struct IncludeLiteral {
-    /// Byte range of the path contents inside the string literal, relative
-    /// to the start of the text right after the macro name.
-    content: std::ops::Range<usize>,
+/// Byte offsets at which an `include`-family path literal's contents begin.
+fn include_literal_content_starts(src: &str) -> Vec<usize> {
+    if let Ok(file) = syn::parse_file(src) {
+        let mut visitor = IncludeMacroVisitor {
+            src,
+            starts: Vec::new(),
+        };
+        syn::visit::Visit::visit_file(&mut visitor, &file);
+        return visitor.starts;
+    }
+    // Fragments that are not a whole file (statements, expressions) still
+    // lex as a token stream, where string literals stay single tokens.
+    let Ok(stream) = src.parse::<proc_macro2::TokenStream>() else {
+        return Vec::new();
+    };
+    let mut starts = Vec::new();
+    collect_include_starts_from_tokens(stream, src, &mut starts);
+    starts
 }
 
-/// Given the text just after `include_str!` / `include_bytes!` / `include!`,
-/// locate the string literal argument: optional whitespace, `(`, optional
-/// whitespace, then a plain or raw string literal. Returns `None` for any
-/// other shape (computed paths are left untouched).
-fn include_literal_span(after_name: &str) -> Option<IncludeLiteral> {
-    let bytes = after_name.as_bytes();
-    let mut i = 0;
-    while bytes.get(i).is_some_and(|b| b.is_ascii_whitespace()) {
-        i += 1;
-    }
-    if bytes.get(i) != Some(&b'(') {
-        return None;
-    }
-    i += 1;
-    while bytes.get(i).is_some_and(|b| b.is_ascii_whitespace()) {
-        i += 1;
-    }
-    // Raw string: `r"..."`, `r#"..."#`, ...
-    if bytes.get(i) == Some(&b'r') {
-        let mut j = i + 1;
-        let mut hashes = 0usize;
-        while bytes.get(j) == Some(&b'#') {
-            hashes += 1;
-            j += 1;
+struct IncludeMacroVisitor<'a> {
+    src: &'a str,
+    starts: Vec<usize>,
+}
+
+impl<'ast> syn::visit::Visit<'ast> for IncludeMacroVisitor<'_> {
+    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+        if is_include_macro_path(&mac.path)
+            && let Some(start) = first_literal_content_start(self.src, &mac.tokens)
+        {
+            self.starts.push(start);
         }
-        if bytes.get(j) != Some(&b'"') {
-            return None;
-        }
-        let content_start = j + 1;
-        let closer: String = std::iter::once('"').chain(std::iter::repeat_n('#', hashes)).collect();
-        let rel_end = after_name[content_start..].find(&closer)?;
-        return Some(IncludeLiteral {
-            content: content_start..content_start + rel_end,
-        });
+        syn::visit::visit_macro(self, mac);
     }
-    if bytes.get(i) != Some(&b'"') {
-        return None;
-    }
-    let content_start = i + 1;
-    let rel_end = find_string_literal_end(&after_name[content_start..])?;
-    Some(IncludeLiteral {
-        content: content_start..content_start + rel_end,
+}
+
+fn is_include_macro_path(path: &syn::Path) -> bool {
+    path.segments.last().is_some_and(|segment| {
+        matches!(
+            segment.ident.to_string().as_str(),
+            "include" | "include_str" | "include_bytes"
+        )
     })
 }
 
-fn find_string_literal_end(s: &str) -> Option<usize> {
-    let mut escaped = false;
-    for (idx, ch) in s.char_indices() {
-        if escaped {
-            escaped = false;
+fn collect_include_starts_from_tokens(
+    stream: proc_macro2::TokenStream,
+    src: &str,
+    starts: &mut Vec<usize>,
+) {
+    use proc_macro2::TokenTree;
+    let trees: Vec<TokenTree> = stream.into_iter().collect();
+    let mut i = 0;
+    while i < trees.len() {
+        let is_macro_call = matches!(&trees[i], TokenTree::Ident(_))
+            && matches!(trees.get(i + 1), Some(TokenTree::Punct(punct)) if punct.as_char() == '!')
+            && matches!(trees.get(i + 2), Some(TokenTree::Group(_)));
+        if is_macro_call {
+            let TokenTree::Ident(name) = &trees[i] else {
+                unreachable!("checked by is_macro_call")
+            };
+            if matches!(
+                name.to_string().as_str(),
+                "include" | "include_str" | "include_bytes"
+            ) {
+                let Some(TokenTree::Group(group)) = trees.get(i + 2) else {
+                    unreachable!("checked by is_macro_call")
+                };
+                if let Some(start) = first_literal_content_start(src, &group.stream()) {
+                    starts.push(start);
+                }
+            }
+            // Macro bodies are opaque tokens; an `include!` lookalike inside
+            // another macro's input is not an invocation to rebase.
+            i += 3;
             continue;
         }
-        match ch {
-            '\\' => escaped = true,
-            '"' => return Some(idx),
-            _ => {}
+        if let TokenTree::Group(group) = &trees[i] {
+            collect_include_starts_from_tokens(group.stream(), src, starts);
         }
+        i += 1;
     }
-    None
+}
+
+fn first_literal_content_start(src: &str, tokens: &proc_macro2::TokenStream) -> Option<usize> {
+    use proc_macro2::TokenTree;
+    let TokenTree::Literal(literal) = tokens.clone().into_iter().next()? else {
+        // Computed paths (e.g. `concat!(...)`) are left untouched.
+        return None;
+    };
+    literal_content_start(src, &literal)
+}
+
+fn literal_content_start(src: &str, literal: &proc_macro2::Literal) -> Option<usize> {
+    let repr = literal.to_string();
+    let span = literal.span();
+    let offset = line_col_to_byte_offset(src, span.start().line, span.start().column)?;
+    if !src[offset..].starts_with(&repr) {
+        return None;
+    }
+    let content = string_literal_content_range(&repr)?;
+    if repr[content.clone()].starts_with('/') {
+        return None;
+    }
+    Some(offset + content.start)
+}
+
+/// Contents range of a string literal's text representation: between its
+/// first and last `"`, with only `#` raw-string terminators after the last.
+fn string_literal_content_range(repr: &str) -> Option<std::ops::Range<usize>> {
+    let first = repr.find('"')?;
+    let last = repr.rfind('"')?;
+    if last <= first || !repr[last + 1..].chars().all(|ch| ch == '#') {
+        return None;
+    }
+    Some(first + 1..last)
 }
 
 #[cfg(test)]
@@ -573,5 +605,30 @@ mod tests {
         assert!(out.contains("r#\"../../c.txt\"#"), "got:\n{out}");
         assert!(out.contains("\"/abs/d.txt\""), "got:\n{out}");
         assert!(out.contains("\"../gen/e.rs\""), "got:\n{out}");
+    }
+
+    #[test]
+    fn rebase_include_paths_ignores_macros_inside_string_literals() {
+        // Splitting a test file must not rewrite the demo sources embedded
+        // in its string literals: those `include!` texts are data, not
+        // macro invocations in the file being moved.
+        let src = concat!(
+            "let demo = r#\"include!(\"gen/e.rs\");\"#;\n",
+            "let plain = \"include_str!(\\\"data/a.txt\\\")\";\n",
+            "let real = include_str!(\"data/b.txt\");\n",
+        );
+        let out = rebase_include_macro_paths(src, "../");
+        assert!(
+            !out.contains("../gen/e.rs"),
+            "raw-string contents must stay untouched; got:\n{out}"
+        );
+        assert!(
+            !out.contains("../data/a.txt"),
+            "plain-string contents must stay untouched; got:\n{out}"
+        );
+        assert!(
+            out.contains("\"../data/b.txt\""),
+            "real invocation must still be rebased; got:\n{out}"
+        );
     }
 }

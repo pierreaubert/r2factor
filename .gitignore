@@ -1,8 +1,16 @@
+# rust
 /target
+
+# tools
 /.tokensave
 /menuet*.db
 /tmp
 
+# r2factor
+/.r2factor
+*.bak
+
+# emacs
 *~
 *#
 *.log
