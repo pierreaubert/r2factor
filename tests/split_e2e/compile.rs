@@ -582,6 +582,174 @@ fn main() {
 }
 
 #[test]
+fn splits_bin_crate_root_in_cargo_package_into_named_subdir() {
+    let src = r#"
+pub struct Widget {
+    value: u32,
+}
+
+fn describe(widget: &Widget) -> u32 {
+    widget.value
+}
+
+fn main() {
+    let widget = Widget { value: 7 };
+    assert_eq!(describe(&widget), 7);
+}
+"#;
+
+    let tmp = tempfile::tempdir().expect("tempdir");
+    fs::write(
+        tmp.path().join("Cargo.toml"),
+        "[package]\nname = \"bintool\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    )
+    .expect("write Cargo.toml");
+    let bin_dir = tmp.path().join("src/bin");
+    fs::create_dir_all(&bin_dir).expect("mkdir src/bin");
+    let file = bin_dir.join("tool.rs");
+    fs::write(&file, src).expect("write src/bin/tool.rs");
+
+    run_split(
+        &file,
+        SplitOptions {
+            use_tokensave: false,
+            llm: None,
+            write: Some(WriteOptions {
+                force: false,
+                recursive_max_lines: Some(0),
+            }),
+        },
+    )
+    .expect("split src/bin/tool.rs");
+
+    // Cargo treats every `.rs` directly under `src/bin/` as a separate
+    // binary crate, so generated modules must not land there.
+    let stray: Vec<String> = fs::read_dir(&bin_dir)
+        .expect("read src/bin")
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".rs") && name != "tool.rs")
+        .collect();
+    assert!(
+        stray.is_empty(),
+        "generated modules must not be Cargo bin crates in src/bin: {stray:?}"
+    );
+    assert!(
+        bin_dir.join("tool/types.rs").exists() || bin_dir.join("tool/widget.rs").exists(),
+        "generated modules should live under src/bin/tool/; src/bin={:?}",
+        fs::read_dir(&bin_dir)
+            .expect("read src/bin")
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+    );
+    let facade_src = fs::read_to_string(&file).expect("read generated src/bin/tool.rs");
+    assert!(
+        facade_src.contains("#[path = \"tool/"),
+        "Cargo bin crate root split should use path-attributed child modules; got:\n{facade_src}"
+    );
+
+    let check = Command::new("cargo")
+        .arg("check")
+        .arg("--offline")
+        .env("CARGO_TARGET_DIR", tmp.path().join("cargo-target"))
+        .current_dir(tmp.path())
+        .output()
+        .expect("cargo check bintool");
+    assert!(
+        check.status.success(),
+        "cargo check failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&check.stdout),
+        String::from_utf8_lossy(&check.stderr)
+    );
+}
+
+#[test]
+fn splits_other_cargo_autotarget_roots_into_named_subdir() {
+    let src = r#"
+pub struct Widget {
+    value: u32,
+}
+
+fn describe(widget: &Widget) -> u32 {
+    widget.value
+}
+
+fn main() {
+    let widget = Widget { value: 7 };
+    assert_eq!(describe(&widget), 7);
+}
+"#;
+    // `src/bin/main.rs` goes through the `main.rs` layout branch and
+    // `examples/demo.rs` through the generic branch; both are crate roots
+    // whose generated modules must not become spurious Cargo targets.
+    for (target_dir, file_name, stem) in [
+        ("src/bin", "main.rs", "main"),
+        ("examples", "demo.rs", "demo"),
+    ] {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        fs::write(
+            tmp.path().join("Cargo.toml"),
+            "[package]\nname = \"autotarget\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        )
+        .expect("write Cargo.toml");
+        fs::create_dir_all(tmp.path().join("src")).expect("mkdir src");
+        fs::write(tmp.path().join("src/lib.rs"), "pub fn stub() {}\n").expect("write lib.rs");
+        let dir = tmp.path().join(target_dir);
+        fs::create_dir_all(&dir).expect("mkdir autotarget dir");
+        let file = dir.join(file_name);
+        fs::write(&file, src).expect("write autotarget root");
+
+        run_split(
+            &file,
+            SplitOptions {
+                use_tokensave: false,
+                llm: None,
+                write: Some(WriteOptions {
+                    force: false,
+                    recursive_max_lines: Some(0),
+                }),
+            },
+        )
+        .expect("split autotarget root");
+
+        let stray: Vec<String> = fs::read_dir(&dir)
+            .expect("read autotarget dir")
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.ends_with(".rs") && name != file_name)
+            .collect();
+        assert!(
+            stray.is_empty(),
+            "{target_dir}/{file_name}: generated modules must not be Cargo targets: {stray:?}"
+        );
+        assert!(
+            dir.join(stem).is_dir(),
+            "{target_dir}/{file_name}: generated modules should live under {stem}/"
+        );
+        let facade_src = fs::read_to_string(&file).expect("read generated autotarget root");
+        assert!(
+            facade_src.contains(&format!("#[path = \"{stem}/")),
+            "{target_dir}/{file_name}: facade should use path-attributed children; got:\n{facade_src}"
+        );
+        let check = Command::new("cargo")
+            .arg("check")
+            .arg("--offline")
+            .arg("--all-targets")
+            .env("CARGO_TARGET_DIR", tmp.path().join("cargo-target"))
+            .current_dir(tmp.path())
+            .output()
+            .expect("cargo check autotarget");
+        assert!(
+            check.status.success(),
+            "{target_dir}/{file_name}: cargo check failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&check.stdout),
+            String::from_utf8_lossy(&check.stderr)
+        );
+    }
+}
+
+#[test]
 fn splits_bench_crate_root_keeps_main_in_facade() {
     let src = r#"
 pub struct BenchmarkCase {

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.8-12 - 2026-11-30
+
+### Split -> find bugs -> fix -> iterate
+
+- src/write/split_layout.rs split a lone src/bin/sotf_capture.rs in place, writing modules directly into src/bin/. Cargo treats
+  each such file as a separate binary crate, causing E0433: too many leading super and E0601: main function not found, followed by rollback.
+
+
 ## 0.1.7 - 2026-06-10
 
 ### Fixed

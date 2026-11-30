@@ -29,7 +29,8 @@ impl SplitLayout {
 
         match file_name {
             "main.rs" => {
-                let in_place = should_split_in_place(parent, original, "main");
+                let in_place = should_split_in_place(parent, original, "main")
+                    && !is_cargo_autotarget_root(original, parent, file_name);
                 Ok(Self {
                     primary_bucket: "main".to_string(),
                     target_dir: if in_place {
@@ -48,7 +49,8 @@ impl SplitLayout {
                 })
             }
             "lib.rs" => {
-                let in_place = should_split_in_place(parent, original, "lib");
+                let in_place = should_split_in_place(parent, original, "lib")
+                    && !is_cargo_autotarget_root(original, parent, file_name);
                 Ok(Self {
                     primary_bucket: "lib".to_string(),
                     target_dir: if in_place {
@@ -67,6 +69,19 @@ impl SplitLayout {
                 })
             }
             "mod.rs" => {
+                // A `mod.rs` directly in a Cargo autotarget directory is a
+                // crate root (e.g. `src/bin/mod.rs`), not a module file:
+                // children beside it would become separate crate roots.
+                if is_cargo_autotarget_root(original, parent, file_name) {
+                    return Ok(Self {
+                        primary_bucket: stem.to_string(),
+                        target_dir: parent.join(stem),
+                        facade_path_prefix: Some(stem.to_string()),
+                        exclude_existing_file: None,
+                        remove_target_dir_if_empty: true,
+                        keep_main_in_facade: is_binary_crate_root_like(parent, file_name),
+                    });
+                }
                 let primary = parent.file_name().and_then(|s| s.to_str()).ok_or_else(|| {
                     anyhow!("cannot infer module name for {}", original.display())
                 })?;
@@ -80,8 +95,14 @@ impl SplitLayout {
                 })
             }
             _ => {
-                let in_place = should_split_in_place(parent, original, stem);
                 let crate_root_like = is_cargo_crate_root_like(original, parent, file_name);
+                // Cargo treats every `.rs` directly in `src/bin/`,
+                // `examples/`, `benches/`, or `tests/` as a separate crate
+                // root. Splitting in place there makes each generated module
+                // a spurious crate (E0433 `super` above crate root, E0601
+                // no `main`), so autotarget roots always use `<stem>/`.
+                let in_place = should_split_in_place(parent, original, stem)
+                    && !is_cargo_autotarget_root(original, parent, file_name);
                 Ok(Self {
                     primary_bucket: stem.to_string(),
                     target_dir: if in_place {
@@ -117,6 +138,13 @@ impl SplitLayout {
         }
         true
     }
+}
+
+fn is_cargo_autotarget_root(original: &Path, parent: &Path, file_name: &str) -> bool {
+    matches!(
+        parent.file_name().and_then(|s| s.to_str()),
+        Some("bin" | "examples" | "benches" | "bench" | "tests")
+    ) && is_cargo_crate_root_like(original, parent, file_name)
 }
 
 fn is_binary_crate_root_like(parent: &Path, file_name: &str) -> bool {
