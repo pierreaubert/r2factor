@@ -23,24 +23,22 @@ pub struct CrossFileEvidence {
     pub intra_file_callees: HashMap<ItemId, HashSet<ItemId>>,
 }
 
-pub(super) fn evidence_for_file(
-    ts: &Tokensave,
-    file_path: &Path,
-    items: &[ParsedItem],
-) -> Result<CrossFileEvidence> {
+impl Tokensave {
+    pub fn evidence_for_file(
+        &self,
+        file_path: &Path,
+        items: &[ParsedItem],
+    ) -> Result<CrossFileEvidence> {
     let abs = file_path
         .canonicalize()
         .with_context(|| format!("canonicalize {}", file_path.display()))?;
     let rel = abs
-        .strip_prefix(&ts.project_root)
+        .strip_prefix(&self.project_root)
         .map(|p| p.to_path_buf())
         .unwrap_or(abs);
     let rel_str = rel.to_string_lossy().to_string();
 
-    let nodes: Vec<Node> = ts
-        .rt
-        .block_on(ts.db.get_nodes_by_file(&rel_str))
-        .context("get_nodes_by_file")?;
+    let nodes: Vec<Node> = self.nodes_by_file(&rel_str)?;
 
     // Match each ParsedItem to the tightest enclosing node. Both sides are
     // 1-indexed: we use proc_macro2 line numbers, tokensave exposes
@@ -62,10 +60,7 @@ pub(super) fn evidence_for_file(
     // node count is small (items in a single file), so this is fine.
     let mut intra: HashMap<ItemId, HashSet<ItemId>> = HashMap::new();
     for (item_id, node_id) in &item_to_node {
-        let edges: Vec<Edge> = ts
-            .rt
-            .block_on(ts.db.get_outgoing_edges(node_id, CLUSTER_EDGE_KINDS))
-            .context("get_outgoing_edges")?;
+        let edges: Vec<Edge> = self.outgoing_edges(node_id, CLUSTER_EDGE_KINDS)?;
         for e in edges {
             if let Some(&to) = node_to_item.get(&e.target)
                 && to != *item_id
@@ -78,4 +73,5 @@ pub(super) fn evidence_for_file(
     Ok(CrossFileEvidence {
         intra_file_callees: intra,
     })
+}
 }

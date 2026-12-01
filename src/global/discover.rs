@@ -514,10 +514,7 @@ fn try_enrich_with_tokensave(
             .unwrap_or(abs);
         let rel_str = rel.to_string_lossy().to_string();
 
-        let nodes: Vec<tokensave::types::Node> = ts
-            .rt
-            .block_on(ts.db.get_nodes_by_file(&rel_str))
-            .map_err(|e| anyhow::anyhow!("get_nodes_by_file: {e}"))?;
+        let nodes: Vec<tokensave::types::Node> = ts.nodes_by_file(&rel_str)?;
 
         for it in &file.items {
             if let Some(node_id) = crate::tokensave::matching::best_node_for_item(it, &nodes)
@@ -538,10 +535,7 @@ fn try_enrich_with_tokensave(
 
     // 2. Query all internal edges among matched nodes.
     let node_ids: Vec<String> = node_to_global.keys().cloned().collect();
-    let db_edges: Vec<tokensave::types::Edge> = ts
-        .rt
-        .block_on(ts.db.get_internal_edges(&node_ids))
-        .map_err(|e| anyhow::anyhow!("get_internal_edges: {e}"))?;
+    let db_edges: Vec<tokensave::types::Edge> = ts.internal_edges(&node_ids)?;
 
     let mut added = 0;
     for e in db_edges {

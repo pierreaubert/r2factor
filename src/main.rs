@@ -24,6 +24,53 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Architectural lints for deep modules and narrow interfaces
+    /// (module-cycle, tangle, field-leak, shallow-module, wide-directory,
+    /// long-file, pass-through, vague-name, complex-function), in the
+    /// spirit of deslop-please. Read-only; exits 1 when diagnostics remain.
+    Deslop {
+        /// File or directory to check. Defaults to cwd.
+        path: Option<PathBuf>,
+        /// Suppress listed existing debt; new errors still fail.
+        #[arg(long, conflicts_with = "update_allow")]
+        allow: Option<PathBuf>,
+        /// Write current diagnostics to this allow-list path.
+        #[arg(long, conflicts_with_all = ["json", "sarif"])]
+        update_allow: Option<PathBuf>,
+        /// Only run these lints (comma separated).
+        #[arg(long)]
+        lint: Option<String>,
+        /// Maximum lines per file before `long-file` fires.
+        #[arg(long, default_value_t = 2000)]
+        max_lines: usize,
+        /// Maximum members per directory before `wide-directory` fires.
+        #[arg(long, default_value_t = 15)]
+        max_dir_members: usize,
+        /// Largest interface that needs no justification (`shallow-module`).
+        #[arg(long, default_value_t = 7)]
+        max_interface: usize,
+        /// Largest tangle that needs no justification.
+        #[arg(long, default_value_t = 7)]
+        max_tangle: usize,
+        /// Longest function body, in lines, that needs no justification.
+        #[arg(long, default_value_t = 100)]
+        max_fn_lines: usize,
+        /// Most parameters a function takes without justification.
+        #[arg(long, default_value_t = 7)]
+        max_fn_params: usize,
+        /// Most branches in one function without justification.
+        #[arg(long, default_value_t = 15)]
+        max_fn_branches: usize,
+        /// Most other modules one function may reach into.
+        #[arg(long, default_value_t = 7)]
+        max_fn_fanout: usize,
+        /// Output diagnostics as JSON.
+        #[arg(long, conflicts_with = "sarif")]
+        json: bool,
+        /// Output diagnostics as SARIF 2.1.0.
+        #[arg(long)]
+        sarif: bool,
+    },
     /// Check local r2factor readiness: Cargo root, TokenSave index health,
     /// known weak signals, and local path dependencies.
     Check {
@@ -272,6 +319,67 @@ fn main() -> Result<()> {
                 print!("{}", r2factor::backups::human_list(&entries));
             }
             Ok(())
+        }
+        Cmd::Deslop {
+            path,
+            allow,
+            update_allow,
+            lint,
+            max_lines,
+            max_dir_members,
+            max_interface,
+            max_tangle,
+            max_fn_lines,
+            max_fn_params,
+            max_fn_branches,
+            max_fn_fanout,
+            json,
+            sarif,
+        } => {
+            let path = path.unwrap_or(std::env::current_dir()?);
+            let options = r2factor::deslop::DeslopOptions {
+                max_lines,
+                max_dir_members,
+                max_interface,
+                max_tangle,
+                max_fn_lines,
+                max_fn_params,
+                max_fn_branches,
+                max_fn_fanout,
+                lints: lint
+                    .as_deref()
+                    .map(r2factor::deslop::parse_lint_filter)
+                    .transpose()?,
+            };
+            let diagnostics = r2factor::deslop::check(&path, &options)?;
+            if let Some(allow_path) = update_allow {
+                r2factor::deslop::write_allow(&allow_path, &diagnostics)?;
+                eprintln!(
+                    "r2factor deslop: wrote {} entries to {}",
+                    diagnostics.len(),
+                    allow_path.display()
+                );
+                return Ok(());
+            }
+            let (diagnostics, fixed_allowed) = match &allow {
+                Some(allow_path) => {
+                    let allow = r2factor::deslop::read_allow(allow_path)?;
+                    r2factor::deslop::apply_allow(diagnostics, &allow)
+                }
+                None => (diagnostics, 0),
+            };
+            if json {
+                print!("{}", r2factor::deslop::render_json(&diagnostics, fixed_allowed));
+            } else if sarif {
+                print!("{}", r2factor::deslop::render_sarif(&diagnostics));
+            } else {
+                print!("{}", r2factor::deslop::render_text(&diagnostics, fixed_allowed));
+            }
+            if diagnostics.is_empty() {
+                Ok(())
+            } else {
+                std::process::exit(1);
+            }
         }
         Cmd::Check { path, json } => {
             let path = path.unwrap_or(std::env::current_dir()?);

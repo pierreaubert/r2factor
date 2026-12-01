@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.13 deslop
+
+- Add some desloping principles from  "A Philosophy of Software Design"
+
 ## 0.1.8-12 - 2026-11-30
 
 ### Split -> find bugs -> fix -> iterate

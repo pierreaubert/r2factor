@@ -262,10 +262,7 @@ fn tokensave_edges(
             .map(|p| p.to_path_buf())
             .unwrap_or(abs);
         let rel_str = rel.to_string_lossy().to_string();
-        let nodes: Vec<tokensave::types::Node> = ts
-            .rt
-            .block_on(ts.db.get_nodes_by_file(&rel_str))
-            .context("get_nodes_by_file")?;
+        let nodes: Vec<tokensave::types::Node> = ts.nodes_by_file(&rel_str)?;
         for item in &file.items {
             if let Some(node_id) = crate::tokensave::matching::best_node_for_item(item, &nodes)
                 && let Some(global) = discovery
@@ -289,10 +286,7 @@ fn tokensave_edges(
     }
 
     let node_ids: Vec<String> = node_to_global.keys().cloned().collect();
-    let db_edges: Vec<tokensave::types::Edge> = ts
-        .rt
-        .block_on(ts.db.get_internal_edges(&node_ids))
-        .context("get_internal_edges")?;
+    let db_edges: Vec<tokensave::types::Edge> = ts.internal_edges(&node_ids)?;
     let mut out = Vec::new();
     for edge in db_edges {
         let Some(&from_id) = node_to_global.get(&edge.source) else {
@@ -345,12 +339,6 @@ fn tokensave_edges(
     ))
 }
 
-struct UnresolvedRefRow {
-    reference_name: String,
-    file_path: String,
-    line: usize,
-}
-
 fn query_unresolved_ref_edges(
     ts: &Tokensave,
     workspace: &WorkspaceModel,
@@ -361,44 +349,12 @@ fn query_unresolved_ref_edges(
         return Ok(Vec::new());
     }
     let limited_symbols: Vec<String> = symbols.iter().take(200).cloned().collect();
-    let placeholders = (0..limited_symbols.len())
-        .map(|_| "?")
-        .collect::<Vec<_>>()
-        .join(", ");
-    let sql = format!(
-        "SELECT reference_name, file_path, line \
-         FROM unresolved_refs \
-         WHERE reference_name IN ({placeholders}) \
-         ORDER BY file_path, line \
-         LIMIT 2000"
-    );
-    let params = limited_symbols
-        .iter()
-        .cloned()
-        .map(libsql::Value::Text)
-        .collect::<Vec<_>>();
-    let rows = ts.rt.block_on(async {
-        let mut rows = ts
-            .db
-            .conn()
-            .query(&sql, libsql::params_from_iter(params))
-            .await
-            .context("query tokensave unresolved refs")?;
-        let mut out = Vec::new();
-        while let Some(row) = rows.next().await.context("read tokensave unresolved ref")? {
-            out.push(UnresolvedRefRow {
-                reference_name: row.get::<String>(0).unwrap_or_default(),
-                file_path: row.get::<String>(1).unwrap_or_default(),
-                line: row.get::<i64>(2).unwrap_or_default() as usize,
-            });
-        }
-        anyhow::Ok(out)
-    })?;
+    let rows = ts.unresolved_refs(&limited_symbols, &[])?;
 
     let name_index = discovery.name_index();
     let mut out = Vec::new();
     for row in rows {
-        let abs_path = ts.project_root.join(&row.file_path);
+        let abs_path = ts.project_root().join(&row.file_path);
         let file_id = workspace
             .file_for_path(&abs_path)
             .map(|file| file.id)

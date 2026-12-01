@@ -226,52 +226,15 @@ fn query_unresolved_refs(
     symbols: &[String],
     old_files: &[String],
 ) -> Result<Vec<RefRow>> {
-    if symbols.is_empty() {
-        return Ok(Vec::new());
-    }
-    let placeholders = (0..symbols.len())
-        .map(|_| "?")
-        .collect::<Vec<_>>()
-        .join(", ");
-    let excluded = if old_files.is_empty() {
-        String::new()
-    } else {
-        let placeholders = (0..old_files.len())
-            .map(|_| "?")
-            .collect::<Vec<_>>()
-            .join(", ");
-        format!(" AND file_path NOT IN ({placeholders})")
-    };
-    let sql = format!(
-        "SELECT reference_name, file_path, line \
-         FROM unresolved_refs \
-         WHERE reference_name IN ({placeholders}){excluded} \
-         ORDER BY file_path, line \
-         LIMIT 2000"
-    );
-    let mut params: Vec<libsql::Value> = symbols
-        .iter()
-        .map(|s| libsql::Value::Text(s.clone()))
-        .collect();
-    params.extend(old_files.iter().cloned().map(libsql::Value::Text));
-
-    ts.rt.block_on(async {
-        let mut rows = ts
-            .db
-            .conn()
-            .query(&sql, libsql::params_from_iter(params))
-            .await
-            .context("query tokensave unresolved refs")?;
-        let mut out = Vec::new();
-        while let Some(row) = rows.next().await.context("read tokensave row")? {
-            out.push(RefRow {
-                reference_name: row.get::<String>(0).unwrap_or_default(),
-                file_path: row.get::<String>(1).unwrap_or_default(),
-                line: row.get::<i64>(2).unwrap_or_default() as usize,
-            });
-        }
-        anyhow::Ok(out)
-    })
+    Ok(ts
+        .unresolved_refs(symbols, old_files)?
+        .into_iter()
+        .map(|row| RefRow {
+            reference_name: row.reference_name,
+            file_path: row.file_path,
+            line: row.line,
+        })
+        .collect())
 }
 
 fn symbol_moves(files: &[PathBuf], new_module: &str) -> Result<Vec<SymbolMove>> {

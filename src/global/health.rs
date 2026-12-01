@@ -170,7 +170,7 @@ fn tokensave_health(path: &Path) -> TokensaveHealth {
             };
         }
     };
-    match ts.rt.block_on(ts.db.get_stats()) {
+    match ts.stats() {
         Ok(stats) => TokensaveHealth {
             available: true,
             root: Some(root),

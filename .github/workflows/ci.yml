@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Build check
+        run: cargo check --locked
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --locked
+      # Architectural debt gate: existing debt is baselined in
+      # `.deslop.allow`; only *new* diagnostics fail the build. Burn the
+      # baseline down by fixing entries and re-running with
+      # `--update-allow .deslop.allow`.
+      - name: Deslop (new debt only)
+        run: cargo run --locked --quiet -- deslop src --allow .deslop.allow

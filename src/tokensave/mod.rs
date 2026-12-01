@@ -5,7 +5,6 @@
 mod evidence;
 pub mod matching;
 
-use crate::item::ParsedItem;
 use anyhow::{Context, Result};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -15,9 +14,25 @@ use tokio::runtime::{Builder, Runtime};
 pub use evidence::CrossFileEvidence;
 
 pub struct Tokensave {
-    pub(crate) db: Database,
-    pub(crate) project_root: PathBuf,
-    pub(crate) rt: Runtime,
+    db: Database,
+    project_root: PathBuf,
+    rt: Runtime,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct TokensaveStats {
+    pub node_count: u64,
+    pub edge_count: u64,
+    pub file_count: u64,
+    pub last_updated: u64,
+}
+
+/// One row of the `unresolved_refs` table.
+#[derive(Debug, Clone)]
+pub struct UnresolvedRef {
+    pub reference_name: String,
+    pub file_path: String,
+    pub line: usize,
 }
 
 impl Tokensave {
@@ -84,11 +99,87 @@ impl Tokensave {
         }
     }
 
-    pub fn evidence_for_file(
+    pub fn project_root(&self) -> &Path {
+        &self.project_root
+    }
+
+    pub fn stats(&self) -> Result<TokensaveStats> {
+        let stats = self.rt.block_on(self.db.get_stats()).context("get_stats")?;
+        Ok(TokensaveStats {
+            node_count: stats.node_count,
+            edge_count: stats.edge_count,
+            file_count: stats.file_count,
+            last_updated: stats.last_updated,
+        })
+    }
+
+    pub fn nodes_by_file(&self, rel_path: &str) -> Result<Vec<tokensave::types::Node>> {
+        self.rt
+            .block_on(self.db.get_nodes_by_file(rel_path))
+            .context("get_nodes_by_file")
+    }
+
+    pub fn internal_edges(&self, node_ids: &[String]) -> Result<Vec<tokensave::types::Edge>> {
+        self.rt
+            .block_on(self.db.get_internal_edges(node_ids))
+            .context("get_internal_edges")
+    }
+
+    pub fn outgoing_edges(
         &self,
-        file_path: &Path,
-        items: &[ParsedItem],
-    ) -> Result<CrossFileEvidence> {
-        evidence::evidence_for_file(self, file_path, items)
+        node_id: &str,
+        kinds: &[tokensave::types::EdgeKind],
+    ) -> Result<Vec<tokensave::types::Edge>> {
+        self.rt
+            .block_on(self.db.get_outgoing_edges(node_id, kinds))
+            .context("get_outgoing_edges")
+    }
+
+    /// Unresolved references to any of `symbols`, excluding files in
+    /// `excluded_files`, ordered by file and line (at most 2000 rows).
+    pub fn unresolved_refs(
+        &self,
+        symbols: &[String],
+        excluded_files: &[String],
+    ) -> Result<Vec<UnresolvedRef>> {
+        if symbols.is_empty() {
+            return Ok(Vec::new());
+        }
+        let placeholders = vec!["?"; symbols.len()].join(", ");
+        let excluded = if excluded_files.is_empty() {
+            String::new()
+        } else {
+            format!(
+                " AND file_path NOT IN ({})",
+                vec!["?"; excluded_files.len()].join(", ")
+            )
+        };
+        let sql = format!(
+            "SELECT reference_name, file_path, line \
+             FROM unresolved_refs \
+             WHERE reference_name IN ({placeholders}){excluded} \
+             ORDER BY file_path, line \
+             LIMIT 2000"
+        );
+        let mut params: Vec<libsql::Value> =
+            symbols.iter().map(|s| libsql::Value::Text(s.clone())).collect();
+        params.extend(excluded_files.iter().cloned().map(libsql::Value::Text));
+        self.rt.block_on(async {
+            let mut rows = self
+                .db
+                .conn()
+                .query(&sql, libsql::params_from_iter(params))
+                .await
+                .context("query tokensave unresolved refs")?;
+            let mut out = Vec::new();
+            while let Some(row) = rows.next().await.context("read tokensave row")? {
+                out.push(UnresolvedRef {
+                    reference_name: row.get::<String>(0).unwrap_or_default(),
+                    file_path: row.get::<String>(1).unwrap_or_default(),
+                    line: row.get::<i64>(2).unwrap_or_default() as usize,
+                });
+            }
+            anyhow::Ok(out)
+        })
     }
 }

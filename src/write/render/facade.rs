@@ -8,21 +8,37 @@ use std::fmt::Write;
 /// attrs and the original `use`s, declares each generated sub-module, re-
 /// exports them, and inlines any "primary" items whose bucket name matches
 /// the file stem (these would otherwise round-trip through `<stem>/<stem>.rs`).
-#[allow(clippy::too_many_arguments)]
-pub fn render_facade(
-    inner_attrs: &str,
-    facade_uses: &[String],
-    facade_root_items: &[String],
-    facade_primary: &[&ParsedItem],
-    sub_modules: &[String],
-    reexport_modules: &BTreeSet<String>,
-    path_prefix: Option<&str>,
-    proc_macro_exports: &[String],
-    crate_root_imports: &BTreeSet<CrossImport>,
-    promote: &BTreeSet<ItemId>,
-    impl_lifts: &BTreeSet<ItemId>,
-    facade_imports: &BTreeSet<CrossImport>,
-) -> String {
+/// Inputs to [`render_facade`], grouped so call sites name each part.
+pub struct FacadeArgs<'a> {
+    pub inner_attrs: &'a str,
+    pub facade_uses: &'a [String],
+    pub facade_root_items: &'a [String],
+    pub facade_primary: &'a [&'a ParsedItem],
+    pub sub_modules: &'a [String],
+    pub reexport_modules: &'a BTreeSet<String>,
+    pub path_prefix: Option<&'a str>,
+    pub proc_macro_exports: &'a [String],
+    pub crate_root_imports: &'a BTreeSet<CrossImport>,
+    pub promote: &'a BTreeSet<ItemId>,
+    pub impl_lifts: &'a BTreeSet<ItemId>,
+    pub facade_imports: &'a BTreeSet<CrossImport>,
+}
+
+pub fn render_facade(args: FacadeArgs<'_>) -> String {
+    let FacadeArgs {
+        inner_attrs,
+        facade_uses,
+        facade_root_items,
+        facade_primary,
+        sub_modules,
+        reexport_modules,
+        path_prefix,
+        proc_macro_exports,
+        crate_root_imports,
+        promote,
+        impl_lifts,
+        facade_imports,
+    } = args;
     let mut buf = String::new();
     if !inner_attrs.is_empty() {
         buf.push_str(inner_attrs);

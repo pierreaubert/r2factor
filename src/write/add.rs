@@ -452,19 +452,19 @@ pub fn write_plan(
         let include_path_prefix = original
             .parent()
             .and_then(|parent| (!same_path(&target_dir, parent)).then_some("../"));
-        let body = render_sub_file(
+        let body = render_sub_file(super::subfile::SubFileArgs {
             module,
             ids,
-            &by_id,
-            &bucket_prelude,
-            &promote,
-            &crate_promote,
-            &impl_lifts,
-            &field_lifts,
-            &imports,
-            &local_module_roots,
+            by_id: &by_id,
+            use_prelude: &bucket_prelude,
+            promote: &promote,
+            crate_promote: &crate_promote,
+            impl_lifts: &impl_lifts,
+            field_lifts: &field_lifts,
+            imports: &imports,
+            local_module_roots: &local_module_roots,
             include_path_prefix,
-        );
+        });
         fs::write(&path, body).with_context(|| format!("write {}", path.display()))?;
         written.push(path);
         if module_has_reexportable_items(ids, &by_id) {
@@ -495,20 +495,20 @@ pub fn write_plan(
     // 4) Facade: replace the original file. Primary items get promoted too
     //    since the facade is a sibling module to the sub-files at the
     //    parent's perspective.
-    let facade_body = render_facade(
-        &inner_attrs,
-        &facade_uses,
-        &facade_root_items,
-        &facade_primary,
-        &sub_modules,
-        &reexport_modules,
-        layout.facade_path_prefix(),
-        &proc_macro_exports,
-        &crate_root_imports,
-        &promote,
-        &impl_lifts,
-        &facade_imports,
-    );
+    let facade_body = render_facade(super::facade::FacadeArgs {
+        inner_attrs: &inner_attrs,
+        facade_uses: &facade_uses,
+        facade_root_items: &facade_root_items,
+        facade_primary: &facade_primary,
+        sub_modules: &sub_modules,
+        reexport_modules: &reexport_modules,
+        path_prefix: layout.facade_path_prefix(),
+        proc_macro_exports: &proc_macro_exports,
+        crate_root_imports: &crate_root_imports,
+        promote: &promote,
+        impl_lifts: &impl_lifts,
+        facade_imports: &facade_imports,
+    });
     fs::write(original, facade_body)
         .with_context(|| format!("write facade {}", original.display()))?;
 

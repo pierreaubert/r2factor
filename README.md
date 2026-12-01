@@ -85,11 +85,38 @@ the `tokensave` path-deps.
 
 ## CLI usage
 
-Eight subcommands: `split` (the original), `combine` (group peer files
+Subcommands include `split` (the original), `combine` (group peer files
 under a new parent module), `combine-suggest` (find good combine candidates),
 `consolidate` (the inverse of split), `flatten` (an optional post-pass after
-consolidation), `check` (local readiness diagnostics), `backups` (inspect
-`.bak` files), and `restore` (restore one backup).
+consolidation), `check` (local readiness diagnostics), `deslop`
+(architectural lints), `backups` (inspect `.bak` files), and `restore`
+(restore one backup).
+
+### `deslop`
+
+```
+r2factor deslop [path] [--allow P | --update-allow P] [--lint a,b] [--json | --sarif]
+```
+
+Read-only architectural lints — deep modules, narrow interfaces — in the
+spirit of [deslop-please](https://github.com/deterministic-machines/deslop-please)
+(MIT), reimplemented natively for Rust over `syn` (no upstream code). Nine
+lints: `module-cycle` (sibling modules using each other; ancestor/descendant
+ties are normal Rust and ignored), `tangle` (more than `--max-tangle` types
+knowing each other), `field-leak` (struct fields worked on from two or more outside modules,
+grouped per type with read/write counts), `shallow-module` (public
+interface larger than `--max-interface` and larger than what the module
+hides; restricted visibility and types-only modules are exempt), `wide-directory` (more than
+`--max-dir-members` entries), `long-file` (more than `--max-lines` lines),
+`pass-through` (a body that forwards its arguments unchanged to a same-named
+callable in another module; trait-impl and owned-field delegation are
+exempt), `vague-name` (modules, types, and functions named only with words
+like `misc`/`data`/`manager` that cannot be pictured), and
+`complex-function` (over `--max-fn-lines`/`--max-fn-params`/
+`--max-fn-branches`/`--max-fn-fanout`). Exits 1 while diagnostics remain;
+`--update-allow`/ `--allow`
+baseline existing debt. Name resolution is heuristic (imports, same-module,
+globally unique names), so results under-report rather than guess.
 
 ### `split`
 
