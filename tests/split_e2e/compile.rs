@@ -750,6 +750,136 @@ fn main() {
 }
 
 #[test]
+fn split_keeps_clap_parser_trait_for_associated_parse_calls() {
+    // Mirror of the sotf-capture failure: `Cli` (with its trait impl) and
+    // `run` (which calls `Cli::parse()`) land in different buckets. The
+    // `Parser` trait name never appears in `run`'s bucket, so the filtered
+    // prelude must still keep `use faketraits::Parser;` or `Cli::parse()`
+    // fails with E0599. `faketraits` stands in for clap so the test needs
+    // no registry access.
+    let tmp = tempfile::tempdir().expect("tempdir");
+    fs::write(
+        tmp.path().join("Cargo.toml"),
+        "[package]\nname = \"cli-demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nfaketraits = { path = \"faketraits\" }\n",
+    )
+    .expect("write Cargo.toml");
+    let traits_dir = tmp.path().join("faketraits/src");
+    fs::create_dir_all(&traits_dir).expect("mkdir faketraits");
+    fs::write(
+        tmp.path().join("faketraits/Cargo.toml"),
+        "[package]\nname = \"faketraits\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    )
+    .expect("write faketraits Cargo.toml");
+    fs::write(
+        traits_dir.join("lib.rs"),
+        "pub trait Parser: Sized {\n    fn parse() -> Self;\n    fn try_parse_from(args: &[&str]) -> Self;\n}\n",
+    )
+    .expect("write faketraits lib.rs");
+    let src_dir = tmp.path().join("src");
+    fs::create_dir_all(&src_dir).expect("mkdir src");
+    let file = src_dir.join("main.rs");
+    let src = r#"use faketraits::Parser;
+
+struct Cli {
+    go: bool,
+}
+
+impl Parser for Cli {
+    fn parse() -> Self {
+        Self { go: true }
+    }
+    fn try_parse_from(_args: &[&str]) -> Self {
+        Self::parse()
+    }
+}
+
+pub struct Extra {
+    value: u32,
+}
+
+fn describe(cli: &Cli) -> bool {
+    cli.go
+}
+
+fn run() -> bool {
+    let cli = Cli::parse();
+    describe(&cli)
+}
+
+fn main() {
+    assert!(run());
+}
+"#;
+    fs::write(&file, src).expect("write main.rs");
+
+    // Assign buckets explicitly, as the planner did for sotf-capture:
+    // `Cli` and its trait impl in `types`, the `Cli::parse()` caller in
+    // `run`. (Auto-planning a 7-item file keeps them in one bucket, which
+    // would mask the bug.)
+    let mut items = r2factor::item::parse_file(src).expect("parse main.rs");
+    // `parse_file` leaves `refs` empty; the pipeline fills them from the
+    // reference graph before calling `write_plan`. Mirror that here.
+    items[2].refs = vec!["Cli".to_string()];
+    items[4].refs = vec!["Cli".to_string()];
+    items[5].refs = vec!["Cli".to_string(), "describe".to_string()];
+    items[6].refs = vec!["run".to_string()];
+    let mut plan = r2factor::plan::Plan::default();
+    plan.assign("types", items[1].id, "Cli struct");
+    plan.assign("types", items[2].id, "Parser impl for Cli");
+    plan.assign("types", items[3].id, "Extra struct");
+    plan.assign("run", items[4].id, "describe fn");
+    plan.assign("run", items[5].id, "run fn calling Cli::parse()");
+    plan.assign("main", items[6].id, "main fn");
+    r2factor::write::write_plan(
+        &file,
+        &plan,
+        &items,
+        &WriteOptions {
+            force: false,
+            recursive_max_lines: None,
+        },
+    )
+    .expect("split main.rs with Cli::parse() in a separate bucket");
+
+    // Every generated bucket that calls an associated `Parser` function
+    // must carry the trait import.
+    let mut checked_parse_call = false;
+    for entry in fs::read_dir(&src_dir).expect("read src") {
+        let path = entry.expect("src entry").path();
+        if path.extension().is_some_and(|ext| ext == "rs") && path != file {
+            let body = fs::read_to_string(&path).expect("read generated bucket");
+            if body.contains("Cli::parse()") || body.contains("Cli::try_parse_from") {
+                checked_parse_call = true;
+                assert!(
+                    body.contains("Parser"),
+                    "bucket calling Cli::parse() must import the Parser trait; {}:\n{body}",
+                    path.display()
+                );
+            }
+        }
+    }
+    assert!(
+        checked_parse_call,
+        "test fixture should place a Cli::parse() call in a generated bucket"
+    );
+
+    let check = Command::new("cargo")
+        .arg("check")
+        .arg("--offline")
+        .arg("--all-targets")
+        .env("CARGO_TARGET_DIR", tmp.path().join("cargo-target"))
+        .current_dir(tmp.path())
+        .output()
+        .expect("cargo check cli-demo");
+    assert!(
+        check.status.success(),
+        "cargo check failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&check.stdout),
+        String::from_utf8_lossy(&check.stderr)
+    );
+}
+
+#[test]
 fn splits_bench_crate_root_keeps_main_in_facade() {
     let src = r#"
 pub struct BenchmarkCase {

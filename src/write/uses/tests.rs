@@ -20,3 +20,31 @@ use super::{register_static, with_function_context};
 pub use super::register_static;
 "# ; let map : HashMap < String , String > = HashMap :: from ([("register_static" . to_string () , "impls" . to_string ()) , ("with_function_context" . to_string () , "helpers" . to_string ()) ,]) ; let out = rebase_super_use_for_cross_imports (body , & map) ; assert ! (out . contains ("use super :: impls :: register_static") , "out={out}") ; assert ! (out . contains ("use super :: helpers :: with_function_context") , "out={out}") ; assert ! (out . contains ("use super :: keep_me") , "out={out}") ; assert ! (out . contains ("use super :: { impls :: register_static , helpers :: with_function_context }") , "out={out}") ; assert ! (out . contains ("pub use super :: impls :: register_static") , "out={out}") ; }
 
+
+#[test]
+fn clap_parser_trait_survives_associated_parse_calls() {
+    use crate::item::{ItemKind, ItemVis, ParsedItem};
+    let import = ParsedItem {
+        id: 0,
+        kind: ItemKind::Use,
+        name: String::new(),
+        vis: ItemVis::Private,
+        is_cfg_test: false,
+        line_start: 1,
+        line_end: 1,
+        source: "use clap::{Parser, Subcommand};".to_string(),
+        refs: Vec::new(),
+    };
+    for method in ["parse", "try_parse", "parse_from", "try_parse_from"] {
+        let idents = HashSet::from(["Cli".to_string(), method.to_string()]);
+        let rendered = render_uses_for(&[&import], &idents, &HashSet::new(), false);
+        assert!(
+            rendered.contains("Parser"),
+            "Parser was pruned for associated call `Cli::{method}()`: {rendered}"
+        );
+        assert!(
+            !rendered.contains("Subcommand"),
+            "Subcommand should stay pruned for `Cli::{method}()`: {rendered}"
+        );
+    }
+}

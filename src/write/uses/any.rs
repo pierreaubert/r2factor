@@ -352,6 +352,20 @@ pub(super) fn trait_method_hint_is_used(binding: &str, idents: &HashSet<String>)
         "BorrowAppContext" => idents.contains("update_global"),
         "FromStr" => idents.contains("from_str"),
         "ValueEnum" => idents.contains("from_str") || idents.contains("value_variants"),
+        // clap's `Parser` is used through associated calls on the derived
+        // type (`Cli::parse()`, `Cli::try_parse_from(...)`) in a bucket
+        // that never names the trait itself.
+        "Parser" => any_ident(
+            idents,
+            &[
+                "parse",
+                "try_parse",
+                "parse_from",
+                "try_parse_from",
+                "update_from",
+                "try_update_from",
+            ],
+        ),
         "KeyInit" => idents.contains("new") || idents.contains("new_from_slice"),
         "Spanned" => idents.contains("span"),
         "Digest" => {
