@@ -122,7 +122,8 @@ Exits 1 while error-severity diagnostics remain (`--warn` demotes a lint
 to reported-but-passing, `--deny` promotes it back; every lint defaults
 to error);
 `--update-allow`/ `--allow`
-baseline existing debt. Name resolution is heuristic (imports, same-module,
+baseline existing debt. Also available over MCP as the `deslop_check`
+tool. Name resolution is heuristic (imports, same-module,
 globally unique names), so results under-report rather than guess.
 
 ### `split`

@@ -154,6 +154,7 @@ fn tools_list_advertises_available_tools() {
     assert!(names.contains(&"combine_write"));
     assert!(names.contains(&"combine_suggest"));
     assert!(names.contains(&"check"));
+    assert!(names.contains(&"deslop_check"));
     assert!(names.contains(&"backups_list"));
     assert!(names.contains(&"backup_restore"));
     assert!(names.contains(&"consolidate_dry_run"));
@@ -514,4 +515,44 @@ modules:
             .iter()
             .any(|e| e.as_str().unwrap().contains("visibility"))
     );
+}
+
+#[test]
+fn deslop_check_tool_reports_diagnostics() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    std::fs::write(
+        tmp.path().join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    )
+    .expect("write Cargo.toml");
+    std::fs::create_dir_all(tmp.path().join("src")).expect("mkdir src");
+    std::fs::write(tmp.path().join("src/lib.rs"), "pub mod store;\n").expect("write lib");
+    let mut store = String::new();
+    for i in 0..9 {
+        store.push_str(&format!("pub fn op{i}() -> u32 {{ {i} }}\n"));
+    }
+    std::fs::write(tmp.path().join("src/store.rs"), store).expect("write store");
+
+    let mut sess = McpSession::start();
+    let resp = sess.request(serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 90,
+        "method": "tools/call",
+        "params": {
+            "name": "deslop_check",
+            "arguments": {
+                "path": tmp.path().to_str().expect("utf8 path"),
+                "lints": ["shallow-module"],
+                "warn": ["shallow-module"],
+                "no_tokensave": true,
+            }
+        }
+    }));
+    let data = tool_data(&resp);
+    assert_eq!(data["errors"], 0, "{data}");
+    assert_eq!(data["warnings"], 1, "{data}");
+    let diags = data["diagnostics"].as_array().expect("diagnostics");
+    assert_eq!(diags.len(), 1, "{data}");
+    assert_eq!(diags[0]["lint"], "shallow-module");
+    assert_eq!(diags[0]["severity"], "warning");
 }

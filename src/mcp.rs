@@ -133,6 +133,7 @@ fn handle_tools_list() -> serde_json::Value {
             combine_write_descriptor(),
             combine_suggest_descriptor(),
             check_descriptor(),
+            deslop_check_descriptor(),
             backups_list_descriptor(),
             backup_restore_descriptor(),
             consolidate_dry_run_descriptor(),
@@ -463,6 +464,7 @@ fn handle_tools_call(params: serde_json::Value) -> Result<serde_json::Value, Str
         "combine_write" => tool_combine_write(&arguments),
         "combine_suggest" => tool_combine_suggest(&arguments),
         "check" => tool_check(&arguments),
+        "deslop_check" => tool_deslop_check(&arguments),
         "backups_list" => tool_backups_list(&arguments),
         "backup_restore" => tool_backup_restore(&arguments),
         "consolidate_dry_run" => tool_consolidate_dry_run(&arguments),
@@ -530,6 +532,91 @@ fn tool_check(args: &serde_json::Value) -> Result<String, String> {
     let path = args.get("path").and_then(|v| v.as_str()).unwrap_or(".");
     let report = crate::health::check(Path::new(path)).map_err(|e| format!("check {path}: {e}"))?;
     serde_json::to_string_pretty(&report).map_err(|e| e.to_string())
+}
+
+fn deslop_check_descriptor() -> serde_json::Value {
+    serde_json::json!({
+        "name": "deslop_check",
+        "description": "Run architectural lints (deep modules, narrow interfaces) over a Rust workspace: module-cycle, tangle, field-leak, shallow-module, wide-directory, long-file, pass-through, vague-name, complex-function, repetition. Read-only. Diagnostics are data, not a tool error; `errors` counts error-severity findings.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": { "type": "string", "description": "File or directory to check. Defaults to cwd." },
+                "lints": { "type": "array", "items": { "type": "string" }, "description": "Only run these lints. Defaults to all." },
+                "warn": { "type": "array", "items": { "type": "string" }, "description": "Lints to demote to warnings." },
+                "deny": { "type": "array", "items": { "type": "string" }, "description": "Lints to promote to errors (the default)." },
+                "allow": { "type": "string", "description": "Path to an allow-list file of existing debt to suppress." },
+                "no_tokensave": { "type": "boolean", "description": "Skip tokensave semantic resolution. Defaults to false." },
+                "max_lines": { "type": "integer", "description": "long-file threshold in lines. Default 2000." },
+                "max_dir_members": { "type": "integer", "description": "wide-directory threshold. Default 15." },
+                "max_interface": { "type": "integer", "description": "shallow-module threshold. Default 7." },
+                "max_tangle": { "type": "integer", "description": "tangle threshold. Default 7." },
+                "max_fn_lines": { "type": "integer", "description": "complex-function line threshold. Default 100." },
+                "max_fn_params": { "type": "integer", "description": "complex-function parameter threshold. Default 7." },
+                "max_fn_branches": { "type": "integer", "description": "complex-function branch threshold. Default 15." },
+                "max_fn_fanout": { "type": "integer", "description": "complex-function module fan-out threshold. Default 7." },
+                "min_duplicate_tokens": { "type": "integer", "description": "repetition threshold in normalized tokens. Default 50." }
+            }
+        }
+    })
+}
+
+fn lint_list_arg(args: &serde_json::Value, key: &str) -> Result<Option<String>, String> {
+    match args.get(key) {
+        None => Ok(None),
+        Some(serde_json::Value::Array(items)) => {
+            let names: Vec<&str> = items.iter().filter_map(|v| v.as_str()).collect();
+            if names.len() != items.len() {
+                return Err(format!("{key} must be an array of lint name strings"));
+            }
+            Ok((!names.is_empty()).then(|| names.join(",")))
+        }
+        Some(serde_json::Value::String(text)) => Ok(Some(text.clone())),
+        Some(_) => Err(format!("{key} must be an array of lint name strings")),
+    }
+}
+
+fn tool_deslop_check(args: &serde_json::Value) -> Result<String, String> {
+    use crate::deslop::{DeslopOptions, apply_allow, check, parse_lint_filter, read_allow, render_json, severity_overrides};
+    let path = args.get("path").and_then(|v| v.as_str()).unwrap_or(".");
+    let number = |key: &str, default: usize| {
+        args.get(key).and_then(|v| v.as_u64()).map(|v| v as usize).unwrap_or(default)
+    };
+    let defaults = DeslopOptions::default();
+    let opts = DeslopOptions {
+        max_lines: number("max_lines", defaults.max_lines),
+        max_dir_members: number("max_dir_members", defaults.max_dir_members),
+        max_interface: number("max_interface", defaults.max_interface),
+        max_tangle: number("max_tangle", defaults.max_tangle),
+        max_fn_lines: number("max_fn_lines", defaults.max_fn_lines),
+        max_fn_params: number("max_fn_params", defaults.max_fn_params),
+        max_fn_branches: number("max_fn_branches", defaults.max_fn_branches),
+        max_fn_fanout: number("max_fn_fanout", defaults.max_fn_fanout),
+        min_duplicate_tokens: number("min_duplicate_tokens", defaults.min_duplicate_tokens),
+        severities: severity_overrides(
+            lint_list_arg(args, "warn")?.as_deref(),
+            lint_list_arg(args, "deny")?.as_deref(),
+        )
+        .map_err(|e| e.to_string())?,
+        use_tokensave: !args
+            .get("no_tokensave")
+            .and_then(|b| b.as_bool())
+            .unwrap_or(false),
+        lints: lint_list_arg(args, "lints")?
+            .as_deref()
+            .map(parse_lint_filter)
+            .transpose()
+            .map_err(|e| e.to_string())?,
+    };
+    let diagnostics = check(Path::new(path), &opts).map_err(|e| format!("deslop {path}: {e}"))?;
+    let (diagnostics, fixed) = match args.get("allow").and_then(|v| v.as_str()) {
+        Some(allow_path) => {
+            let allow = read_allow(Path::new(allow_path)).map_err(|e| e.to_string())?;
+            apply_allow(diagnostics, &allow)
+        }
+        None => (diagnostics, 0),
+    };
+    Ok(render_json(&diagnostics, fixed))
 }
 
 fn backups_list_descriptor() -> serde_json::Value {
