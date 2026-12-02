@@ -122,6 +122,9 @@ pub struct FileInfo {
     /// Path relative to the checked root, with `/` separators.
     pub rel: String,
     pub lines: usize,
+    /// An r2factor-generated facade (marked `r2factor:facade`): a
+    /// mechanical index of declarations, not authored code.
+    pub facade: bool,
 }
 
 /// A Cargo package whose modules are rooted at its crate name.
@@ -180,6 +183,7 @@ pub fn build(root: &Path) -> Result<Model> {
         collector.model.files.push(FileInfo {
             rel: rel.clone(),
             lines: source.lines().count(),
+            facade: source.lines().take(5).any(|line| line.contains("r2factor:facade")),
         });
         // Files that fail to parse still count for the layout lints.
         if let Ok(file) = syn::parse_file(&source) {

@@ -100,6 +100,15 @@ impl Severity {
     }
 }
 
+/// A machine-readable guided fix: the command that resolves the shape.
+/// Only fixes backed by a safe engine are `executable`; the rest are
+/// advisory analysis commands listed in previews but never run.
+#[derive(Debug, Clone, Serialize)]
+pub struct FixAction {
+    pub argv: Vec<String>,
+    pub executable: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Diagnostic {
     pub lint: Lint,
@@ -113,6 +122,7 @@ pub struct Diagnostic {
     /// The suggested next step, naming the r2factor command that resolves
     /// this shape when one applies.
     pub suggestion: Option<String>,
+    pub fix: Option<FixAction>,
 }
 
 impl Diagnostic {
@@ -320,6 +330,7 @@ pub fn render_json(diagnostics: &[Diagnostic], fixed_allowed: usize) -> String {
             "line": d.line,
             "notes": d.notes,
             "suggestion": d.suggestion,
+            "fix": d.fix,
         })).collect::<Vec<_>>(),
     });
     serde_json::to_string_pretty(&value).unwrap_or_default() + "\n"
@@ -389,6 +400,7 @@ mod tests {
             line: 1,
             notes: Vec::new(),
             suggestion: None,
+            fix: None,
         }];
         let tmp = tempfile::tempdir().expect("tempdir");
         let path = tmp.path().join("allow");

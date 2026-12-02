@@ -644,3 +644,60 @@ fn warn_severity_reports_without_failing() {
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert_eq!(diags[0].severity, r2factor::deslop::Severity::Warn);
 }
+
+fn write_long_crate(tmp: &tempfile::TempDir) {
+    let mut big = String::new();
+    for i in 0..6 {
+        big.push_str(&format!(
+            "pub struct Thing{i} {{\n    pub value: u32,\n    pub extra: u32,\n}}\n\npub fn make{i}() -> Thing{i} {{\n    Thing{i} {{ value: {i}, extra: {i} + 1 }}\n}}\n\n"
+        ));
+    }
+    write_crate(
+        tmp.path(),
+        &[("src/lib.rs", "pub mod big;\n"), ("src/big.rs", &big)],
+    );
+}
+
+#[test]
+fn fix_preview_lists_split_without_writing() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    write_long_crate(&tmp);
+    let big_path = tmp.path().join("src/big.rs");
+    let before = fs::read_to_string(&big_path).expect("read big.rs");
+
+    let (ok, text) = deslop(tmp.path(), &["--lint", "long-file", "--max-lines", "25", "--fix"]);
+    assert!(!ok, "preview does not apply, errors remain:\n{text}");
+    assert!(text.contains("would run: r2factor split"), "{text}");
+    assert!(!tmp.path().join("src/big").exists(), "preview must not split");
+    assert_eq!(fs::read_to_string(&big_path).expect("re-read big.rs"), before);
+
+    // The fix action is machine-readable in JSON.
+    let out = Command::new(BIN)
+        .arg("deslop")
+        .arg(tmp.path())
+        .args(["--lint", "long-file", "--max-lines", "25", "--json"])
+        .output()
+        .expect("run deslop --json");
+    let value: serde_json::Value =
+        serde_json::from_str(&String::from_utf8_lossy(&out.stdout)).expect("valid JSON");
+    let argv = value["diagnostics"][0]["fix"]["argv"]
+        .as_array()
+        .expect("fix argv array");
+    let argv: Vec<&str> = argv.iter().filter_map(|v| v.as_str()).collect();
+    assert_eq!(argv[..3], ["r2factor", "split", "src/big.rs"], "{argv:?}");
+    assert_eq!(value["diagnostics"][0]["fix"]["executable"], true, "{value}");
+}
+
+#[test]
+fn fix_write_splits_long_file_and_reports_fixed() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    write_long_crate(&tmp);
+    let (ok, text) = deslop(
+        tmp.path(),
+        &["--lint", "long-file", "--max-lines", "25", "--fix", "--write"],
+    );
+    assert!(ok, "after fixing, long-file should pass:\n{text}");
+    assert!(tmp.path().join("src/big").is_dir(), "split output: {text}");
+    assert!(tmp.path().join("src/big.rs.bak").exists(), "backup kept: {text}");
+    assert!(text.contains("fixed 1 diagnostic"), "{text}");
+}

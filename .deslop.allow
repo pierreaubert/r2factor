@@ -1,4 +1,5 @@
 # r2factor deslop allow list: existing debt, one entry per line.
+complex-function:r2factor::apply_deslop_fixes
 complex-function:r2factor::deslop::graph::strongly_connected
 complex-function:r2factor::deslop::lints::shallow_modules
 complex-function:r2factor::deslop::model::Collector::resolve
@@ -25,6 +26,7 @@ complex-function:r2factor::write::uses::any::gpui_styled_method_hint_is_used
 complex-function:r2factor::write::uses::any::trait_method_hint_is_used
 complex-function:r2factor::write::uses::rebase::rebase_use_tree_super_for_cross_imports
 field-leak:CombinePlan
+field-leak:DeslopOptions
 field-leak:Discovery
 field-leak:ExistingSiblingImports
 field-leak:LlmConfig

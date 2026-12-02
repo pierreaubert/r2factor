@@ -76,6 +76,14 @@ enum Cmd {
         /// Skip tokensave semantic resolution even if an index is found.
         #[arg(long)]
         no_tokensave: bool,
+        /// Preview guided fixes: print the engine commands that would
+        /// resolve fixable diagnostics, without writing anything.
+        #[arg(long, conflicts_with = "update_allow")]
+        fix: bool,
+        /// With --fix, actually run the executable fixes (split writes
+        /// with backups and cargo verification).
+        #[arg(long, requires = "fix")]
+        write: bool,
         /// Output diagnostics as JSON.
         #[arg(long, conflicts_with = "sarif")]
         json: bool,
@@ -349,6 +357,8 @@ fn main() -> Result<()> {
             max_fn_fanout,
             min_duplicate_tokens,
             no_tokensave,
+            fix,
+            write,
             json,
             sarif,
         } => {
@@ -373,7 +383,10 @@ fn main() -> Result<()> {
                     deny.as_deref(),
                 )?,
             };
-            let diagnostics = r2factor::deslop::check(&path, &options)?;
+            let mut diagnostics = r2factor::deslop::check(&path, &options)?;
+            if fix {
+                diagnostics = apply_deslop_fixes(&path, &options, diagnostics, write)?;
+            }
             if let Some(allow_path) = update_allow {
                 r2factor::deslop::write_allow(&allow_path, &diagnostics)?;
                 eprintln!(
@@ -777,4 +790,115 @@ fn main() -> Result<()> {
             Ok(())
         }
     }
+}
+
+/// Preview or apply the executable guided fixes among `diagnostics`.
+/// Returns the diagnostics to report: unchanged for a preview, or the
+/// fresh post-fix check result when `write` applied fixes. Plans and
+/// outcomes go to stderr so stdout stays a clean diagnostic render.
+fn apply_deslop_fixes(
+    root: &std::path::Path,
+    options: &r2factor::deslop::DeslopOptions,
+    diagnostics: Vec<r2factor::deslop::Diagnostic>,
+    write: bool,
+) -> anyhow::Result<Vec<r2factor::deslop::Diagnostic>> {
+    let mut planned: Vec<&r2factor::deslop::Diagnostic> = Vec::new();
+    let mut seen_files: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+    for diagnostic in &diagnostics {
+        let Some(fix) = &diagnostic.fix else { continue };
+        if fix.executable {
+            eprintln!("[fix] would run: {}", fix.argv.join(" "));
+            if seen_files.insert(diagnostic.file.as_deref().unwrap_or_default()) {
+                planned.push(diagnostic);
+            }
+        } else {
+            eprintln!("[fix] advisory (not executed): {}", fix.argv.join(" "));
+        }
+    }
+    if !write {
+        if planned.is_empty() {
+            eprintln!("[fix] no executable fixes; preview only");
+        } else {
+            eprintln!("[fix] preview only; pass --write to apply");
+        }
+        return Ok(diagnostics);
+    }
+    // Apply in rounds: splitting one file can leave a generated bucket
+    // that is itself still over the line limit, with its own fix.
+    let before: std::collections::BTreeSet<String> =
+        diagnostics.iter().map(|d| d.allow_key()).collect();
+    let mut current = diagnostics;
+    let mut failures: Vec<String> = Vec::new();
+    let mut unfixable: std::collections::BTreeSet<std::path::PathBuf> =
+        std::collections::BTreeSet::new();
+    for _round in 0..8 {
+        let mut round_files: Vec<std::path::PathBuf> = Vec::new();
+        for diagnostic in &current {
+            let Some(fix) = &diagnostic.fix else { continue };
+            if !fix.executable {
+                continue;
+            }
+            let Some(file) = &diagnostic.file else { continue };
+            let candidate = std::path::Path::new(file);
+            let target = if candidate.is_file() {
+                candidate.to_path_buf()
+            } else {
+                root.join(file)
+            };
+            if !round_files.contains(&target) && !unfixable.contains(&target) {
+                round_files.push(target);
+            }
+        }
+        if round_files.is_empty() {
+            break;
+        }
+        for target in &round_files {
+            let opts = r2factor::SplitOptions {
+                use_tokensave: options.use_tokensave,
+                llm: None,
+                write: Some(WriteOptions {
+                    force: false,
+                    recursive_max_lines: Some(options.max_lines),
+                }),
+            };
+            match r2factor::pipeline::split_write_tree(target, opts) {
+                Ok(tree) => eprintln!(
+                    "[fix] split {} ({} file(s) written)",
+                    target.display(),
+                    tree.report.written_files.len()
+                ),
+                Err(error) if error.to_string().contains("r2factor facade") => {
+                    // Generated facades refuse re-splitting by design;
+                    // their remaining diagnostic is reported, not failed.
+                    eprintln!("[fix] skipping {}: generated facade", target.display());
+                    unfixable.insert(target.clone());
+                }
+                Err(error) => failures.push(format!("split {}: {error}", target.display())),
+            }
+        }
+        if !failures.is_empty() {
+            break;
+        }
+        let next = r2factor::deslop::check(root, options)?;
+        if next.len() == current.len() && round_files.iter().all(|f| unfixable.contains(f)) {
+            current = next;
+            break;
+        }
+        current = next;
+    }
+    for failure in &failures {
+        eprintln!("[fix] failed: {failure}");
+    }
+    let after_keys: std::collections::BTreeSet<String> =
+        current.iter().map(|d| d.allow_key()).collect();
+    let fixed: Vec<&String> = before.difference(&after_keys).collect();
+    eprintln!("[fix] fixed {} diagnostic(s)", fixed.len());
+    for key in &fixed {
+        eprintln!("[fix] fixed: {key}");
+    }
+    eprintln!("[fix] allow list left unchanged; regenerate with --update-allow when ready");
+    if !failures.is_empty() {
+        anyhow::bail!("{} guided fix(es) failed", failures.len());
+    }
+    Ok(current)
 }

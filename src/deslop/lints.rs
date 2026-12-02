@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::graph::strongly_connected;
 use super::model::{Kind, Model, module_display};
-use super::{DeslopOptions, Diagnostic, Lint, Severity};
+use super::{DeslopOptions, Diagnostic, FixAction, Lint, Severity};
 
 pub fn check(model: &Model, opts: &DeslopOptions) -> Vec<Diagnostic> {
     let mut out = Vec::new();
@@ -46,7 +46,8 @@ pub fn check(model: &Model, opts: &DeslopOptions) -> Vec<Diagnostic> {
 
 fn diagnostic(lint: Lint, key: String, message: String, file: Option<String>, line: u32, notes: Vec<String>) -> Diagnostic {
     let suggestion = suggestion_for(lint, &key, file.as_deref());
-    Diagnostic { lint, severity: Severity::Error, key, message, file, line, notes, suggestion }
+    let fix = fix_for(lint, &key, file.as_deref());
+    Diagnostic { lint, severity: Severity::Error, key, message, file, line, notes, suggestion, fix }
 }
 
 /// The mechanical next step for each lint: an r2factor command where an
@@ -91,7 +92,7 @@ fn long_files(model: &Model, opts: &DeslopOptions) -> Vec<Diagnostic> {
     model
         .files
         .iter()
-        .filter(|file| file.lines > opts.max_lines)
+        .filter(|file| file.lines > opts.max_lines && !file.facade)
         .map(|file| {
             diagnostic(
                 Lint::LongFile,
@@ -139,6 +140,40 @@ fn wide_directories(model: &Model, opts: &DeslopOptions) -> Vec<Diagnostic> {
             )
         })
         .collect()
+}
+
+/// Machine-readable form of the engine-backed suggestions. Only
+/// `long-file` is executable: the split engine writes with backups and
+/// cargo verification. `wide-directory` names the read-only analysis
+/// command an agent or user can run next; it is never auto-executed.
+fn fix_for(lint: Lint, key: &str, file: Option<&str>) -> Option<FixAction> {
+    match lint {
+        Lint::LongFile => file.map(|file| FixAction {
+            argv: vec![
+                "r2factor".to_string(),
+                "split".to_string(),
+                file.to_string(),
+                "--write".to_string(),
+            ],
+            executable: true,
+        }),
+        Lint::WideDirectory => Some(FixAction {
+            argv: vec![
+                "r2factor".to_string(),
+                "combine-suggest".to_string(),
+                key.to_string(),
+            ],
+            executable: false,
+        }),
+        Lint::ModuleCycle
+        | Lint::Tangle
+        | Lint::FieldLeak
+        | Lint::ShallowModule
+        | Lint::PassThrough
+        | Lint::VagueName
+        | Lint::ComplexFunction
+        | Lint::Repetition => None,
+    }
 }
 
 /// Whether `module` is `ancestor` itself or nested inside it.

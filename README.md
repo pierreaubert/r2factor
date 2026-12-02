@@ -95,7 +95,7 @@ consolidation), `check` (local readiness diagnostics), `deslop`
 ### `deslop`
 
 ```
-r2factor deslop [path] [--allow P | --update-allow P] [--lint a,b] [--warn a,b] [--deny a,b] [--json | --sarif]
+r2factor deslop [path] [--allow P | --update-allow P] [--lint a,b] [--warn a,b] [--deny a,b] [--fix [--write]] [--json | --sarif]
 ```
 
 Read-only architectural lints — deep modules, narrow interfaces — in the
@@ -118,9 +118,13 @@ that are copies of each other up to local names and literals, over
 `--min-duplicate-tokens` normalized tokens). When a `.tokensave/` index
 exists, its semantic edges augment name resolution (re-exports, ambiguous
 names, call-return typing); `--no-tokensave` forces heuristics only.
-Each diagnostic carries a guided-fix suggestion (an r2factor command
-where an engine resolves the shape, e.g. `r2factor split` for
-`long-file`). Exits 1 while error-severity diagnostics remain (`--warn` demotes a lint
+Each diagnostic carries a guided-fix suggestion and, where an engine
+resolves the shape, a machine-readable fix action. `--fix` previews the
+engine commands; `--fix --write` runs the executable ones (today:
+`long-file` via the split engine, iterated until convergence, with the
+split engine's backups and cargo verification) and reports which
+diagnostics were fixed without touching the allow list. Generated
+facades are exempt from `long-file`. Exits 1 while error-severity diagnostics remain (`--warn` demotes a lint
 to reported-but-passing, `--deny` promotes it back; every lint defaults
 to error);
 `--update-allow`/ `--allow`
