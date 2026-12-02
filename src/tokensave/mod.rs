@@ -27,6 +27,15 @@ pub struct TokensaveStats {
     pub last_updated: u64,
 }
 
+/// An unresolved reference recorded at a specific node (call site).
+#[derive(Debug, Clone)]
+pub struct NodeRef {
+    pub from_node_id: String,
+    pub reference_name: String,
+    pub file_path: String,
+    pub line: usize,
+}
+
 /// One row of the `unresolved_refs` table.
 #[derive(Debug, Clone)]
 pub struct UnresolvedRef {
@@ -117,6 +126,22 @@ impl Tokensave {
         self.rt
             .block_on(self.db.get_nodes_by_file(rel_path))
             .context("get_nodes_by_file")
+    }
+
+    pub fn unresolved_refs_for_sources(&self, node_ids: &[String]) -> Result<Vec<NodeRef>> {
+        let rows = self
+            .rt
+            .block_on(self.db.get_unresolved_refs_for_sources(node_ids))
+            .context("get_unresolved_refs_for_sources")?;
+        Ok(rows
+            .into_iter()
+            .map(|row| NodeRef {
+                from_node_id: row.from_node_id,
+                reference_name: row.reference_name,
+                file_path: row.file_path,
+                line: row.line as usize,
+            })
+            .collect())
     }
 
     pub fn internal_edges(&self, node_ids: &[String]) -> Result<Vec<tokensave::types::Edge>> {

@@ -11,6 +11,7 @@
 mod graph;
 mod lints;
 mod model;
+mod semantic;
 
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
@@ -110,6 +111,8 @@ pub struct DeslopOptions {
     pub max_fn_branches: usize,
     /// Most other modules one function may reach into.
     pub max_fn_fanout: usize,
+    /// Fold tokensave semantic edges into resolution when an index exists.
+    pub use_tokensave: bool,
     /// Lints to run; `None` runs all of them.
     pub lints: Option<BTreeSet<Lint>>,
 }
@@ -125,17 +128,25 @@ impl Default for DeslopOptions {
             max_fn_params: 7,
             max_fn_branches: 15,
             max_fn_fanout: 7,
+            use_tokensave: true,
             lints: None,
         }
     }
 }
 
-/// Run every enabled lint over the Rust workspace at `path`.
+/// Run every enabled lint over the Rust workspace at `path`. When
+/// `opts.use_tokensave` is set (the default) and a `.tokensave/` index is
+/// found, its semantic edges augment syntactic resolution; any failure to
+/// open or read the index degrades to heuristics with a stderr warning.
 pub fn check(path: &Path, opts: &DeslopOptions) -> Result<Vec<Diagnostic>> {
     if !path.exists() {
         bail!("deslop: {} does not exist", path.display());
     }
-    let model = model::build(path)?;
+    let mut model = model::build(path)?;
+    if opts.use_tokensave {
+        let base = model.base.clone();
+        semantic::try_augment(&mut model, &base);
+    }
     Ok(lints::check(&model, opts))
 }
 

@@ -123,6 +123,14 @@ fn module_edges(model: &Model) -> BTreeMap<Vec<String>, BTreeSet<Vec<String>>> {
                     .insert(target_module.clone());
             }
         }
+        for target_module in &func.semantic_modules {
+            if *target_module != func.module {
+                edges
+                    .entry(func.module.clone())
+                    .or_default()
+                    .insert(target_module.clone());
+            }
+        }
     }
     edges
 }
@@ -566,6 +574,7 @@ fn complex_functions(model: &Model, opts: &DeslopOptions) -> Vec<Diagnostic> {
             .resolved
             .iter()
             .map(|idx| &model.items[*idx].module)
+            .chain(func.semantic_modules.iter())
             .filter(|module| **module != func.module)
             .collect();
         let mut excess = Vec::new();

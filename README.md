@@ -113,7 +113,10 @@ callable in another module; trait-impl and owned-field delegation are
 exempt), `vague-name` (modules, types, and functions named only with words
 like `misc`/`data`/`manager` that cannot be pictured), and
 `complex-function` (over `--max-fn-lines`/`--max-fn-params`/
-`--max-fn-branches`/`--max-fn-fanout`). Exits 1 while diagnostics remain;
+`--max-fn-branches`/`--max-fn-fanout`). When a `.tokensave/` index
+exists, its semantic edges augment name resolution (re-exports, ambiguous
+names, call-return typing); `--no-tokensave` forces heuristics only.
+Exits 1 while diagnostics remain;
 `--update-allow`/ `--allow`
 baseline existing debt. Name resolution is heuristic (imports, same-module,
 globally unique names), so results under-report rather than guess.

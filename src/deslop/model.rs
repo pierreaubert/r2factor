@@ -96,6 +96,17 @@ pub struct FnInfo {
     /// `impl` self-type name for methods, resolved after collection.
     pub owner_type: Option<String>,
     pub owner_item: Option<usize>,
+    /// Modules a tokensave index attributes to this function's outgoing
+    /// semantic edges, when one was available.
+    pub semantic_modules: BTreeSet<Vec<String>>,
+    /// Binding -> inferred type name, retained for semantic augmentation.
+    pub bindings: BTreeMap<String, String>,
+    /// Binding -> callee function name for `let x = callee(..)` bindings
+    /// whose type could not be inferred syntactically.
+    pub call_bindings: BTreeMap<String, String>,
+    /// (binding, field, line, write) accesses, retained for semantic
+    /// augmentation.
+    pub field_accesses: Vec<(String, String, u32, bool)>,
     /// Items this function references, resolved after collection.
     pub resolved: BTreeSet<usize>,
     /// Type names in its signature, resolved like body references.
@@ -111,6 +122,8 @@ pub struct FileInfo {
 
 #[derive(Debug, Default)]
 pub struct Model {
+    /// Canonical directory file paths are relative to.
+    pub base: PathBuf,
     pub files: Vec<FileInfo>,
     pub items: Vec<ItemInfo>,
     pub types: Vec<TypeInfo>,
@@ -154,6 +167,7 @@ pub fn build(root: &Path) -> Result<Model> {
             collector.walk_items(&file.items, &module, &rel, rel.starts_with("tests/"));
         }
     }
+    collector.model.base = base;
     collector.resolve();
     Ok(collector.model)
 }
@@ -187,7 +201,7 @@ fn collect_rust_files(root: &Path) -> Result<Vec<PathBuf>> {
 /// The module a file defines, from its path relative to the checked root.
 /// `src/lib.rs` is the crate root; `src/bin/tool.rs` (and likewise
 /// `examples/`, `benches/`, `tests/`) is its own root named `tool`.
-fn module_for_file(rel: &str) -> Vec<String> {
+pub(crate) fn module_for_file(rel: &str) -> Vec<String> {
     let parts: Vec<&str> = rel.split('/').collect();
     let stem = |part: &str| part.strip_suffix(".rs").unwrap_or(part).replace('-', "_");
     let tail = |rest: &[&str]| -> Vec<String> {
@@ -269,6 +283,7 @@ struct RawFn {
     paths: Vec<Vec<String>>,
     bindings: BTreeMap<String, String>,
     field_accesses: Vec<(String, String, u32, bool)>,
+    call_bindings: BTreeMap<String, String>,
     /// Names bound inside the function (parameters, `let`s, patterns).
     /// A same-spelled global item is shadowed, never a reference.
     local_names: BTreeSet<String>,
@@ -434,6 +449,9 @@ impl Collector {
         let raw = scan_fn(sig, block, owner_type.as_deref());
         let param_count = raw.params.len();
         let branches = raw.branches;
+        let bindings = raw.bindings.clone();
+        let call_bindings = raw.call_bindings.clone();
+        let field_accesses = raw.field_accesses.clone();
         self.raw_fns.push(raw);
         self.model.fns.push(FnInfo {
             name: sig.ident.to_string(),
@@ -447,6 +465,10 @@ impl Collector {
             param_count,
             branches,
             pass_through: None,
+            semantic_modules: BTreeSet::new(),
+            bindings,
+            call_bindings,
+            field_accesses,
             owner_type,
             owner_item: None,
             resolved: BTreeSet::new(),
@@ -753,17 +775,33 @@ impl<'ast> Visit<'ast> for FnScanner<'_> {
             _ => None,
         };
         if let (Some(binding), Some(init)) = (binding, &local.init) {
+            let mut callee: Option<String> = None;
             let inferred = match &*init.expr {
                 syn::Expr::Struct(expr) => expr.path.segments.last().map(|s| s.ident.to_string()),
                 syn::Expr::Call(call) => match &*call.func {
-                    syn::Expr::Path(path) => path.path.segments.first().map(|s| s.ident.to_string()),
+                    syn::Expr::Path(path) => {
+                        callee = path.path.segments.last().map(|s| s.ident.to_string());
+                        // `Type::new(..)` names its type; a plain function
+                        // call names only the callee, whose return type a
+                        // semantic index may know.
+                        path.path
+                            .segments
+                            .first()
+                            .map(|s| s.ident.to_string())
+                            .filter(|first| {
+                                path.path.segments.len() > 1
+                                    && first.chars().next().is_some_and(|c| c.is_uppercase())
+                            })
+                    }
                     _ => None,
                 },
                 syn::Expr::MethodCall(_) | syn::Expr::Path(_) => None,
                 _ => None,
             };
             if let Some(name) = inferred {
-                self.raw.bindings.entry(binding).or_insert(name);
+                self.raw.bindings.entry(binding.clone()).or_insert(name);
+            } else if let Some(callee) = callee {
+                self.raw.call_bindings.entry(binding).or_insert(callee);
             }
         }
         visit::visit_local(self, local);

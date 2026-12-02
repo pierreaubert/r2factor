@@ -461,3 +461,54 @@ fn shallow_counts_private_submodules_as_hidden_depth() {
     let (ok, text) = deslop(tmp.path(), &["--lint", "shallow-module"]);
     assert!(ok, "private submodule depth should count as hidden:\n{text}");
 }
+
+#[test]
+fn tokensave_index_supplies_edges_heuristics_miss() {
+    // Needs the real tokensave indexer; covered everywhere by the pure
+    // matcher unit tests, so skip when the binary is absent (CI).
+    if Command::new("tokensave").arg("--version").output().is_err() {
+        eprintln!("skipping: tokensave binary not on PATH");
+        return;
+    }
+    let tmp = tempfile::tempdir().expect("tempdir");
+    write_crate(
+        tmp.path(),
+        &[
+            (
+                "src/lib.rs",
+                "pub mod hub;\npub mod inner;\npub use inner::Engine;\n",
+            ),
+            (
+                "src/inner.rs",
+                "pub struct Engine;\nimpl Engine {\n    pub fn run() -> u32 { 7 }\n}\n",
+            ),
+            (
+                "src/hub.rs",
+                // `crate::Engine` only resolves through the re-export;
+                // syn-only heuristics cannot attribute this to `inner`.
+                "pub fn gather() -> u32 { crate::Engine::run() }\n",
+            ),
+        ],
+    );
+    let init = Command::new("tokensave")
+        .arg("init")
+        .current_dir(tmp.path())
+        .output()
+        .expect("run tokensave init");
+    assert!(
+        init.status.success(),
+        "tokensave init failed:\n{}",
+        String::from_utf8_lossy(&init.stderr)
+    );
+    let (ok, text) = deslop(
+        tmp.path(),
+        &["--lint", "complex-function", "--max-fn-fanout", "0", "--no-tokensave"],
+    );
+    assert!(ok, "without tokensave the re-export edge is invisible:\n{text}");
+    let (ok, text) = deslop(
+        tmp.path(),
+        &["--lint", "complex-function", "--max-fn-fanout", "0"],
+    );
+    assert!(!ok, "tokensave edge should attribute gather to inner:\n{text}");
+    assert!(text.contains("gather"), "{text}");
+}

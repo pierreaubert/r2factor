@@ -64,6 +64,9 @@ enum Cmd {
         /// Most other modules one function may reach into.
         #[arg(long, default_value_t = 7)]
         max_fn_fanout: usize,
+        /// Skip tokensave semantic resolution even if an index is found.
+        #[arg(long)]
+        no_tokensave: bool,
         /// Output diagnostics as JSON.
         #[arg(long, conflicts_with = "sarif")]
         json: bool,
@@ -333,6 +336,7 @@ fn main() -> Result<()> {
             max_fn_params,
             max_fn_branches,
             max_fn_fanout,
+            no_tokensave,
             json,
             sarif,
         } => {
@@ -346,6 +350,7 @@ fn main() -> Result<()> {
                 max_fn_params,
                 max_fn_branches,
                 max_fn_fanout,
+                use_tokensave: !no_tokensave,
                 lints: lint
                     .as_deref()
                     .map(r2factor::deslop::parse_lint_filter)
