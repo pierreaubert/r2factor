@@ -6,11 +6,15 @@ complex-function:crate::global::discover::build_edges
 complex-function:crate::global::global_plan::detect_violations
 complex-function:crate::global::refactor::apply::apply_llm_advisor
 complex-function:crate::global::refactor::refactor_plan
+complex-function:crate::global::refactor::refactor_write
 complex-function:crate::global::spec::validate
 complex-function:crate::global::symbol_graph::tokensave_edges
 complex-function:crate::main
+complex-function:crate::mcp::tool_split_dry_run
+complex-function:crate::pipeline::run_split_inner
 complex-function:crate::split::combine::combine_dry_run_many
 complex-function:crate::split::combine::write::OperationState::execute_write_inner
+complex-function:crate::split::flatten::flatten_source
 complex-function:crate::split::names::type_to_module_name
 complex-function:crate::split::promote::compute::compute_promotions
 complex-function:crate::write::add::write_plan
@@ -22,8 +26,10 @@ complex-function:crate::write::uses::any::trait_method_hint_is_used
 complex-function:crate::write::uses::rebase::rebase_use_tree_super_for_cross_imports
 field-leak:CombinePlan
 field-leak:Discovery
+field-leak:ExistingSiblingImports
 field-leak:LlmConfig
 field-leak:MigrationPlan
+field-leak:Model
 field-leak:ParsedItem
 field-leak:Plan
 field-leak:RefContext
@@ -31,6 +37,10 @@ field-leak:RefactorOptions
 field-leak:SplitRollbackReport
 field-leak:SplitWriteTree
 field-leak:SymbolGraph
+module-cycle:crate::global::discover+crate::global::graph+crate::global::symbol_graph+crate::tokensave::evidence
+module-cycle:crate::global::refactor::misc+crate::split::combine::write+crate::verify::workspace_member_placeholder
+repetition:crate::global::discover::find_manifest+crate::global::workspace_model::find_manifest
+repetition:crate::split::combine::facade::make_mod_decl+crate::split::combine::parent::make_mod_decl
 shallow-module:crate::global::discover
 shallow-module:crate::global::global_plan
 shallow-module:crate::global::spec

@@ -37,6 +37,9 @@ pub fn check(model: &Model, opts: &DeslopOptions) -> Vec<Diagnostic> {
     if enabled(Lint::ComplexFunction) {
         out.extend(complex_functions(model, opts));
     }
+    if enabled(Lint::Repetition) {
+        out.extend(repetitions(model, opts));
+    }
     out.sort_by(|a, b| a.lint.name().cmp(b.lint.name()).then_with(|| a.key.cmp(&b.key)));
     out
 }
@@ -610,6 +613,47 @@ fn complex_functions(model: &Model, opts: &DeslopOptions) -> Vec<Diagnostic> {
     out
 }
 
+/// Functions whose bodies are copies of each other (locals renamed,
+/// literals changed) repeat one decision in several places: every fix
+/// must be made in all of them. Grouped by normalized-body fingerprint.
+fn repetitions(model: &Model, opts: &DeslopOptions) -> Vec<Diagnostic> {
+    let mut groups: BTreeMap<u64, Vec<&super::model::FnInfo>> = BTreeMap::new();
+    for func in &model.fns {
+        if func.in_test || func.body_tokens < opts.min_duplicate_tokens || func.body_hash == 0 {
+            continue;
+        }
+        groups.entry(func.body_hash).or_default().push(func);
+    }
+    let mut out = Vec::new();
+    for group in groups.values() {
+        if group.len() < 2 {
+            continue;
+        }
+        let mut members: Vec<String> = group.iter().map(|f| fn_display(f)).collect();
+        members.sort();
+        let notes: Vec<String> = group
+            .iter()
+            .map(|f| format!("{}:{}:1: `{}`", f.file, f.line, fn_display(f)))
+            .collect();
+        let first = group[0];
+        out.push(diagnostic(
+            Lint::Repetition,
+            members.join("+"),
+            format!(
+                "{} functions share the same body shape ({} normalized tokens): {} — a change must be made {} times",
+                group.len(),
+                first.body_tokens,
+                members.join(", "),
+                group.len()
+            ),
+            Some(first.file.clone()),
+            first.line,
+            notes,
+        ));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -623,3 +667,4 @@ mod tests {
         assert_eq!(name_words("HTTPServer"), ["http", "server"]);
     }
 }
+

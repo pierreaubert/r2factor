@@ -107,6 +107,10 @@ pub struct FnInfo {
     /// (binding, field, line, write) accesses, retained for semantic
     /// augmentation.
     pub field_accesses: Vec<(String, String, u32, bool)>,
+    /// Token-normalized body fingerprint (locals renamed by first-use
+    /// order, literals erased) and its token count, for repetition.
+    pub body_hash: u64,
+    pub body_tokens: usize,
     /// Items this function references, resolved after collection.
     pub resolved: BTreeSet<usize>,
     /// Type names in its signature, resolved like body references.
@@ -164,12 +168,18 @@ pub fn build(root: &Path) -> Result<Model> {
         });
         // Files that fail to parse still count for the layout lints.
         if let Ok(file) = syn::parse_file(&source) {
-            collector.walk_items(&file.items, &module, &rel, rel.starts_with("tests/"));
+            collector.walk_items(&file.items, &module, &rel, is_test_path(&rel));
         }
     }
     collector.model.base = base;
     collector.resolve();
     Ok(collector.model)
+}
+
+fn is_test_path(rel: &str) -> bool {
+    rel.starts_with("tests/")
+        || rel.contains("/tests/")
+        || rel.rsplit('/').next() == Some("tests.rs")
 }
 
 fn collect_rust_files(root: &Path) -> Result<Vec<PathBuf>> {
@@ -293,6 +303,8 @@ struct RawFn {
     has_receiver: bool,
     branches: usize,
     pass_through: Option<RawPassThrough>,
+    body_hash: u64,
+    body_tokens: usize,
 }
 
 /// Per module: imported binding -> (module, item name); `None` means an
@@ -349,6 +361,8 @@ impl Collector {
             let line = item.span().start().line as u32;
             match item {
                 syn::Item::Fn(item_fn) => {
+                    let in_test = in_test
+                        || item_fn.attrs.iter().any(|attr| attr.path().is_ident("test"));
                     self.add_item(item_fn.sig.ident.to_string(), module, Kind::Fn, is_unrestricted_pub(&item_fn.vis), file, line, in_test);
                     self.collect_fn(&item_fn.sig, Some(&item_fn.block), None, FnSite { in_trait_impl: false, module, file, line, end_line: item_fn.span().end().line as u32, is_pub: is_unrestricted_pub(&item_fn.vis), in_test });
                 }
@@ -449,6 +463,8 @@ impl Collector {
         let raw = scan_fn(sig, block, owner_type.as_deref());
         let param_count = raw.params.len();
         let branches = raw.branches;
+        let body_hash = raw.body_hash;
+        let body_tokens = raw.body_tokens;
         let bindings = raw.bindings.clone();
         let call_bindings = raw.call_bindings.clone();
         let field_accesses = raw.field_accesses.clone();
@@ -465,6 +481,8 @@ impl Collector {
             param_count,
             branches,
             pass_through: None,
+            body_hash,
+            body_tokens,
             semantic_modules: BTreeSet::new(),
             bindings,
             call_bindings,
@@ -636,8 +654,60 @@ fn scan_fn(sig: &syn::Signature, block: Option<&syn::Block>, owner_type: Option<
         raw.pass_through = detect_pass_through(sig, block, &raw);
         let mut scanner = FnScanner { raw: &mut raw, write_depth: 0 };
         scanner.visit_block(block);
+        let (hash, tokens) = body_fingerprint(block, &scanner.raw.local_names);
+        scanner.raw.body_hash = hash;
+        scanner.raw.body_tokens = tokens;
     }
     raw
+}
+
+/// Hash of a function body with local identifiers replaced by first-use
+/// indices and literals erased, so copies that only rename locals or
+/// change constants collide. Returns (hash, token count).
+fn body_fingerprint(block: &syn::Block, locals: &BTreeSet<String>) -> (u64, usize) {
+    use proc_macro2::TokenTree;
+    use quote::ToTokens;
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::Hasher;
+    let mut hasher = DefaultHasher::new();
+    let mut count = 0usize;
+    let mut rename: BTreeMap<String, usize> = BTreeMap::new();
+    fn walk(
+        stream: proc_macro2::TokenStream,
+        locals: &BTreeSet<String>,
+        rename: &mut BTreeMap<String, usize>,
+        hasher: &mut std::collections::hash_map::DefaultHasher,
+        count: &mut usize,
+    ) {
+        use std::hash::Hash;
+        for tree in stream {
+            *count += 1;
+            match tree {
+                TokenTree::Ident(ident) => {
+                    let name = ident.to_string();
+                    if locals.contains(&name) {
+                        let next = rename.len();
+                        let index = *rename.entry(name).or_insert(next);
+                        ("var", index).hash(hasher);
+                    } else {
+                        ("ident", name).hash(hasher);
+                    }
+                }
+                TokenTree::Punct(punct) => {
+                    ("punct", punct.as_char(), punct.spacing() as u8).hash(hasher);
+                }
+                TokenTree::Literal(_) => {
+                    "lit".hash(hasher);
+                }
+                TokenTree::Group(group) => {
+                    ("group", format!("{:?}", group.delimiter())).hash(hasher);
+                    walk(group.stream(), locals, rename, hasher, count);
+                }
+            }
+        }
+    }
+    walk(block.to_token_stream(), locals, &mut rename, &mut hasher, &mut count);
+    (hasher.finish(), count)
 }
 
 /// Constructor/conversion names whose forwarding is idiomatic delegation to

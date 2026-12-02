@@ -30,6 +30,7 @@ pub enum Lint {
     PassThrough,
     VagueName,
     ComplexFunction,
+    Repetition,
 }
 
 impl Lint {
@@ -44,6 +45,7 @@ impl Lint {
             Lint::PassThrough => "pass-through",
             Lint::VagueName => "vague-name",
             Lint::ComplexFunction => "complex-function",
+            Lint::Repetition => "repetition",
         }
     }
 
@@ -58,6 +60,7 @@ impl Lint {
             "pass-through" => Some(Lint::PassThrough),
             "vague-name" => Some(Lint::VagueName),
             "complex-function" => Some(Lint::ComplexFunction),
+            "repetition" => Some(Lint::Repetition),
             _ => None,
         }
     }
@@ -73,6 +76,7 @@ impl Lint {
             Lint::PassThrough,
             Lint::VagueName,
             Lint::ComplexFunction,
+            Lint::Repetition,
         ]
     }
 }
@@ -111,6 +115,8 @@ pub struct DeslopOptions {
     pub max_fn_branches: usize,
     /// Most other modules one function may reach into.
     pub max_fn_fanout: usize,
+    /// Smallest body, in normalized tokens, that counts as repetition.
+    pub min_duplicate_tokens: usize,
     /// Fold tokensave semantic edges into resolution when an index exists.
     pub use_tokensave: bool,
     /// Lints to run; `None` runs all of them.
@@ -128,6 +134,7 @@ impl Default for DeslopOptions {
             max_fn_params: 7,
             max_fn_branches: 15,
             max_fn_fanout: 7,
+            min_duplicate_tokens: 50,
             use_tokensave: true,
             lints: None,
         }

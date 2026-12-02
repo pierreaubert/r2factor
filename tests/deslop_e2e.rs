@@ -512,3 +512,29 @@ fn tokensave_index_supplies_edges_heuristics_miss() {
     assert!(!ok, "tokensave edge should attribute gather to inner:\n{text}");
     assert!(text.contains("gather"), "{text}");
 }
+
+#[test]
+fn repeated_function_bodies_are_reported() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    // Same body shape in two modules; only local names and literals differ.
+    let body_a = "pub fn summarize_a(values: &[u32]) -> u32 {\n    let mut total = 0u32;\n    let mut count = 0u32;\n    for value in values {\n        if *value > 10 {\n            total += value * 2;\n            count += 1;\n        } else {\n            total += value + 1;\n        }\n    }\n    if count > 0 { total / count.max(1) } else { total + 100 }\n}\n";
+    let body_b = "pub fn summarize_b(items: &[u32]) -> u32 {\n    let mut sum = 0u32;\n    let mut seen = 0u32;\n    for item in items {\n        if *item > 99 {\n            sum += item * 2;\n            seen += 1;\n        } else {\n            sum += item + 1;\n        }\n    }\n    if seen > 0 { sum / seen.max(1) } else { sum + 7 }\n}\n";
+    let different = "pub fn unique(x: u32) -> u32 {\n    let mut y = x;\n    while y > 3 {\n        y = y / 2 + 1;\n    }\n    y * 9\n}\n";
+    write_crate(
+        tmp.path(),
+        &[
+            ("src/lib.rs", "pub mod a;\npub mod b;\npub mod c;\n"),
+            ("src/a.rs", body_a),
+            ("src/b.rs", body_b),
+            ("src/c.rs", different),
+        ],
+    );
+    let (ok, text) = deslop(tmp.path(), &["--lint", "repetition", "--min-duplicate-tokens", "20"]);
+    assert!(!ok, "repeated bodies should fail:\n{text}");
+    assert!(text.contains("error[repetition]"), "{text}");
+    assert!(text.contains("summarize_a"), "{text}");
+    assert!(text.contains("summarize_b"), "{text}");
+    assert!(!text.contains("unique"), "{text}");
+    let (ok, text) = deslop(tmp.path(), &["--lint", "repetition", "--min-duplicate-tokens", "100000"]);
+    assert!(ok, "huge threshold suppresses the report:\n{text}");
+}

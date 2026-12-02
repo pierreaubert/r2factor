@@ -100,7 +100,7 @@ r2factor deslop [path] [--allow P | --update-allow P] [--lint a,b] [--json | --s
 
 Read-only architectural lints — deep modules, narrow interfaces — in the
 spirit of [deslop-please](https://github.com/deterministic-machines/deslop-please)
-(MIT), reimplemented natively for Rust over `syn` (no upstream code). Nine
+(MIT), reimplemented natively for Rust over `syn` (no upstream code). Ten
 lints: `module-cycle` (sibling modules using each other; ancestor/descendant
 ties are normal Rust and ignored), `tangle` (more than `--max-tangle` types
 knowing each other), `field-leak` (struct fields worked on from two or more outside modules,
@@ -113,7 +113,9 @@ callable in another module; trait-impl and owned-field delegation are
 exempt), `vague-name` (modules, types, and functions named only with words
 like `misc`/`data`/`manager` that cannot be pictured), and
 `complex-function` (over `--max-fn-lines`/`--max-fn-params`/
-`--max-fn-branches`/`--max-fn-fanout`). When a `.tokensave/` index
+`--max-fn-branches`/`--max-fn-fanout`), and `repetition` (function bodies
+that are copies of each other up to local names and literals, over
+`--min-duplicate-tokens` normalized tokens). When a `.tokensave/` index
 exists, its semantic edges augment name resolution (re-exports, ambiguous
 names, call-return typing); `--no-tokensave` forces heuristics only.
 Exits 1 while diagnostics remain;

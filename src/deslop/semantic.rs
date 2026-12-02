@@ -288,6 +288,8 @@ mod tests {
             param_count: 0,
             branches: 0,
             pass_through: None,
+            body_hash: 0,
+            body_tokens: 0,
             semantic_modules: BTreeSet::new(),
             bindings: BTreeMap::new(),
             call_bindings: BTreeMap::new(),

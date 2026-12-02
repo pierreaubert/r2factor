@@ -26,7 +26,7 @@ enum Cmd {
     },
     /// Architectural lints for deep modules and narrow interfaces
     /// (module-cycle, tangle, field-leak, shallow-module, wide-directory,
-    /// long-file, pass-through, vague-name, complex-function), in the
+    /// long-file, pass-through, vague-name, complex-function, repetition), in the
     /// spirit of deslop-please. Read-only; exits 1 when diagnostics remain.
     Deslop {
         /// File or directory to check. Defaults to cwd.
@@ -64,6 +64,9 @@ enum Cmd {
         /// Most other modules one function may reach into.
         #[arg(long, default_value_t = 7)]
         max_fn_fanout: usize,
+        /// Smallest body, in normalized tokens, counted by `repetition`.
+        #[arg(long, default_value_t = 50)]
+        min_duplicate_tokens: usize,
         /// Skip tokensave semantic resolution even if an index is found.
         #[arg(long)]
         no_tokensave: bool,
@@ -336,6 +339,7 @@ fn main() -> Result<()> {
             max_fn_params,
             max_fn_branches,
             max_fn_fanout,
+            min_duplicate_tokens,
             no_tokensave,
             json,
             sarif,
@@ -350,6 +354,7 @@ fn main() -> Result<()> {
                 max_fn_params,
                 max_fn_branches,
                 max_fn_fanout,
+                min_duplicate_tokens,
                 use_tokensave: !no_tokensave,
                 lints: lint
                     .as_deref()
