@@ -606,3 +606,37 @@ fn workspace_members_get_their_own_crate_roots() {
     assert!(keys.iter().any(|k| k.contains("alpha::")), "{keys:?}");
     assert!(keys.iter().any(|k| k.contains("beta::")), "{keys:?}");
 }
+
+#[test]
+fn warn_severity_reports_without_failing() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut store = String::new();
+    for i in 0..9 {
+        store.push_str(&format!("pub fn op{i}() -> u32 {{ {i} }}\n"));
+    }
+    write_crate(
+        tmp.path(),
+        &[("src/lib.rs", "pub mod store;\n"), ("src/store.rs", &store)],
+    );
+    let (ok, text) = deslop(tmp.path(), &["--warn", "shallow-module"]);
+    assert!(ok, "warn-only diagnostics should not fail:\n{text}");
+    assert!(text.contains("warning[shallow-module]"), "{text}");
+    assert!(!text.contains("error[shallow-module]"), "{text}");
+    let (ok, text) = deslop(tmp.path(), &["--warn", "shallow-module", "--deny", "shallow-module"]);
+    assert!(!ok, "conflicting severities should be an error:\n{text}");
+    assert!(text.contains("both"), "{text}");
+    // Library view: severity is stamped on diagnostics.
+    let diags = r2factor::deslop::check(
+        tmp.path(),
+        &r2factor::deslop::DeslopOptions {
+            severities: [(r2factor::deslop::Lint::ShallowModule, r2factor::deslop::Severity::Warn)]
+                .into_iter()
+                .collect(),
+            lints: Some([r2factor::deslop::Lint::ShallowModule].into_iter().collect()),
+            ..Default::default()
+        },
+    )
+    .expect("library deslop check");
+    assert_eq!(diags.len(), 1, "{diags:?}");
+    assert_eq!(diags[0].severity, r2factor::deslop::Severity::Warn);
+}

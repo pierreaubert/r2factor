@@ -40,6 +40,12 @@ enum Cmd {
         /// Only run these lints (comma separated).
         #[arg(long)]
         lint: Option<String>,
+        /// Demote these lints to warnings (reported, exit 0 if alone).
+        #[arg(long)]
+        warn: Option<String>,
+        /// Promote these lints to errors (the default for every lint).
+        #[arg(long)]
+        deny: Option<String>,
         /// Maximum lines per file before `long-file` fires.
         #[arg(long, default_value_t = 2000)]
         max_lines: usize,
@@ -331,6 +337,8 @@ fn main() -> Result<()> {
             allow,
             update_allow,
             lint,
+            warn,
+            deny,
             max_lines,
             max_dir_members,
             max_interface,
@@ -360,6 +368,10 @@ fn main() -> Result<()> {
                     .as_deref()
                     .map(r2factor::deslop::parse_lint_filter)
                     .transpose()?,
+                severities: r2factor::deslop::severity_overrides(
+                    warn.as_deref(),
+                    deny.as_deref(),
+                )?,
             };
             let diagnostics = r2factor::deslop::check(&path, &options)?;
             if let Some(allow_path) = update_allow {
@@ -385,11 +397,10 @@ fn main() -> Result<()> {
             } else {
                 print!("{}", r2factor::deslop::render_text(&diagnostics, fixed_allowed));
             }
-            if diagnostics.is_empty() {
-                Ok(())
-            } else {
+            if r2factor::deslop::has_errors(&diagnostics) {
                 std::process::exit(1);
             }
+            Ok(())
         }
         Cmd::Check { path, json } => {
             let path = path.unwrap_or(std::env::current_dir()?);

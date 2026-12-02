@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::graph::strongly_connected;
 use super::model::{Kind, Model, module_display};
-use super::{DeslopOptions, Diagnostic, Lint};
+use super::{DeslopOptions, Diagnostic, Lint, Severity};
 
 pub fn check(model: &Model, opts: &DeslopOptions) -> Vec<Diagnostic> {
     let mut out = Vec::new();
@@ -45,7 +45,7 @@ pub fn check(model: &Model, opts: &DeslopOptions) -> Vec<Diagnostic> {
 }
 
 fn diagnostic(lint: Lint, key: String, message: String, file: Option<String>, line: u32, notes: Vec<String>) -> Diagnostic {
-    Diagnostic { lint, key, message, file, line, notes }
+    Diagnostic { lint, severity: Severity::Error, key, message, file, line, notes }
 }
 
 fn long_files(model: &Model, opts: &DeslopOptions) -> Vec<Diagnostic> {

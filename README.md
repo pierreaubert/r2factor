@@ -95,7 +95,7 @@ consolidation), `check` (local readiness diagnostics), `deslop`
 ### `deslop`
 
 ```
-r2factor deslop [path] [--allow P | --update-allow P] [--lint a,b] [--json | --sarif]
+r2factor deslop [path] [--allow P | --update-allow P] [--lint a,b] [--warn a,b] [--deny a,b] [--json | --sarif]
 ```
 
 Read-only architectural lints — deep modules, narrow interfaces — in the
@@ -118,7 +118,9 @@ that are copies of each other up to local names and literals, over
 `--min-duplicate-tokens` normalized tokens). When a `.tokensave/` index
 exists, its semantic edges augment name resolution (re-exports, ambiguous
 names, call-return typing); `--no-tokensave` forces heuristics only.
-Exits 1 while diagnostics remain;
+Exits 1 while error-severity diagnostics remain (`--warn` demotes a lint
+to reported-but-passing, `--deny` promotes it back; every lint defaults
+to error);
 `--update-allow`/ `--allow`
 baseline existing debt. Name resolution is heuristic (imports, same-module,
 globally unique names), so results under-report rather than guess.

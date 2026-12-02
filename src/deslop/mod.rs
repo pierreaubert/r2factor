@@ -15,7 +15,7 @@ mod semantic;
 
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -81,9 +81,29 @@ impl Lint {
     }
 }
 
+/// How a diagnostic is reported and whether it fails the run. Every lint
+/// is an error unless demoted with `--warn` (or promoted back with
+/// `--deny`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    Error,
+    Warn,
+}
+
+impl Severity {
+    pub fn name(self) -> &'static str {
+        match self {
+            Severity::Error => "error",
+            Severity::Warn => "warning",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Diagnostic {
     pub lint: Lint,
+    pub severity: Severity,
     /// Stable allow-list key, without the lint prefix.
     pub key: String,
     pub message: String,
@@ -117,6 +137,8 @@ pub struct DeslopOptions {
     pub max_fn_fanout: usize,
     /// Smallest body, in normalized tokens, that counts as repetition.
     pub min_duplicate_tokens: usize,
+    /// Per-lint severity overrides; absent lints are errors.
+    pub severities: BTreeMap<Lint, Severity>,
     /// Fold tokensave semantic edges into resolution when an index exists.
     pub use_tokensave: bool,
     /// Lints to run; `None` runs all of them.
@@ -135,6 +157,7 @@ impl Default for DeslopOptions {
             max_fn_branches: 15,
             max_fn_fanout: 7,
             min_duplicate_tokens: 50,
+            severities: BTreeMap::new(),
             use_tokensave: true,
             lints: None,
         }
@@ -154,7 +177,13 @@ pub fn check(path: &Path, opts: &DeslopOptions) -> Result<Vec<Diagnostic>> {
         let base = model.base.clone();
         semantic::try_augment(&mut model, &base);
     }
-    Ok(lints::check(&model, opts))
+    let mut diagnostics = lints::check(&model, opts);
+    for diagnostic in &mut diagnostics {
+        if let Some(severity) = opts.severities.get(&diagnostic.lint) {
+            diagnostic.severity = *severity;
+        }
+    }
+    Ok(diagnostics)
 }
 
 /// Parse a comma-separated lint filter such as `tangle,long-file`.
@@ -173,6 +202,30 @@ pub fn parse_lint_filter(value: &str) -> Result<BTreeSet<Lint>> {
         bail!("empty lint filter");
     }
     Ok(out)
+}
+
+/// Merge `--warn`/`--deny` lint lists into per-lint severity overrides.
+pub fn severity_overrides(
+    warn: Option<&str>,
+    deny: Option<&str>,
+) -> Result<BTreeMap<Lint, Severity>> {
+    let mut out: BTreeMap<Lint, Severity> = BTreeMap::new();
+    for (list, severity) in [(warn, Severity::Warn), (deny, Severity::Error)] {
+        let Some(list) = list else { continue };
+        for lint in parse_lint_filter(list)? {
+            if let Some(previous) = out.insert(lint, severity)
+                && previous != severity
+            {
+                bail!("lint `{}` is given as both --warn and --deny", lint.name());
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Whether any diagnostic is error-severity (so the run should fail).
+pub fn has_errors(diagnostics: &[Diagnostic]) -> bool {
+    diagnostics.iter().any(|d| d.severity == Severity::Error)
 }
 
 // ---------------------------------------------------------------------------
@@ -217,7 +270,12 @@ pub fn apply_allow(diagnostics: Vec<Diagnostic>, allow: &BTreeSet<String>) -> (V
 pub fn render_text(diagnostics: &[Diagnostic], fixed_allowed: usize) -> String {
     let mut out = String::new();
     for diagnostic in diagnostics {
-        out.push_str(&format!("error[{}]: {}\n", diagnostic.lint.name(), diagnostic.message));
+        out.push_str(&format!(
+            "{}[{}]: {}\n",
+            diagnostic.severity.name(),
+            diagnostic.lint.name(),
+            diagnostic.message
+        ));
         if let Some(file) = &diagnostic.file {
             out.push_str(&format!("  --> {file}:{}:1\n", diagnostic.line));
         }
@@ -229,21 +287,27 @@ pub fn render_text(diagnostics: &[Diagnostic], fixed_allowed: usize) -> String {
     if fixed_allowed > 0 {
         out.push_str(&format!("{fixed_allowed} allow-list entries no longer match anything (fixed).\n"));
     }
-    if diagnostics.is_empty() {
-        out.push_str("r2factor deslop: no errors\n");
-    } else {
-        out.push_str(&format!("r2factor deslop: {} error(s)\n", diagnostics.len()));
+    let errors = diagnostics.iter().filter(|d| d.severity == Severity::Error).count();
+    let warnings = diagnostics.len() - errors;
+    match (errors, warnings) {
+        (0, 0) => out.push_str("r2factor deslop: no errors\n"),
+        (0, w) => out.push_str(&format!("r2factor deslop: {w} warning(s)\n")),
+        (e, 0) => out.push_str(&format!("r2factor deslop: {e} error(s)\n")),
+        (e, w) => out.push_str(&format!("r2factor deslop: {e} error(s), {w} warning(s)\n")),
     }
     out
 }
 
 pub fn render_json(diagnostics: &[Diagnostic], fixed_allowed: usize) -> String {
+    let errors = diagnostics.iter().filter(|d| d.severity == Severity::Error).count();
     let value = serde_json::json!({
         "tool": "r2factor deslop",
-        "errors": diagnostics.len(),
+        "errors": errors,
+        "warnings": diagnostics.len() - errors,
         "fixed_allowed": fixed_allowed,
         "diagnostics": diagnostics.iter().map(|d| serde_json::json!({
             "lint": d.lint.name(),
+            "severity": d.severity.name(),
             "key": d.key,
             "message": d.message,
             "file": d.file,
@@ -270,7 +334,7 @@ pub fn render_sarif(diagnostics: &[Diagnostic]) -> String {
         .map(|d| {
             let mut result = serde_json::json!({
                 "ruleId": d.lint.name(),
-                "level": "error",
+                "level": if d.severity == Severity::Error { "error" } else { "warning" },
                 "message": { "text": d.message },
             });
             if let Some(file) = &d.file {
@@ -311,6 +375,7 @@ mod tests {
     fn allow_round_trip() {
         let diagnostics = vec![Diagnostic {
             lint: Lint::LongFile,
+            severity: Severity::Error,
             key: "src/big.rs".into(),
             message: "long".into(),
             file: Some("src/big.rs".into()),
