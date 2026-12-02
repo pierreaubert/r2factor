@@ -124,10 +124,20 @@ pub struct FileInfo {
     pub lines: usize,
 }
 
+/// A Cargo package whose modules are rooted at its crate name.
+#[derive(Debug, Clone)]
+pub struct CrateRoot {
+    /// Normalized crate name (`sotf-capture` becomes `sotf_capture`).
+    pub name: String,
+    pub package_dir: PathBuf,
+    pub lib_file: PathBuf,
+}
+
 #[derive(Debug, Default)]
 pub struct Model {
     /// Canonical directory file paths are relative to.
     pub base: PathBuf,
+    pub crate_roots: Vec<CrateRoot>,
     pub files: Vec<FileInfo>,
     pub items: Vec<ItemInfo>,
     pub types: Vec<TypeInfo>,
@@ -153,14 +163,19 @@ pub fn build(root: &Path) -> Result<Model> {
         (root.to_path_buf(), collect_rust_files(root)?)
     };
     let base = base.canonicalize().unwrap_or(base);
-    let mut collector = Collector::default();
+    let crate_roots = discover_crate_roots(&base);
+    let mut collector = Collector {
+        crate_names: crate_roots.iter().map(|r| r.name.clone()).collect(),
+        ..Collector::default()
+    };
+    collector.model.crate_roots = crate_roots.clone();
     for path in paths {
         let abs = path.canonicalize().unwrap_or_else(|_| path.clone());
         let rel_path = abs.strip_prefix(&base).unwrap_or(&abs).to_path_buf();
         let rel = rel_path.to_string_lossy().replace('\\', "/");
         let source =
             std::fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
-        let module = module_for_file(&rel);
+        let module = module_for_path(&abs, &rel, &crate_roots);
         collector.model.modules.insert(module.clone());
         collector.model.files.push(FileInfo {
             rel: rel.clone(),
@@ -209,10 +224,133 @@ fn collect_rust_files(root: &Path) -> Result<Vec<PathBuf>> {
 }
 
 /// The module a file defines, from its path relative to the checked root.
-/// `src/lib.rs` is the crate root; `src/bin/tool.rs` (and likewise
-/// `examples/`, `benches/`, `tests/`) is its own root named `tool`.
+#[cfg(test)]
 pub(crate) fn module_for_file(rel: &str) -> Vec<String> {
-    let parts: Vec<&str> = rel.split('/').collect();
+    module_from_parts(rel.split('/').collect(), "crate")
+}
+
+/// The module a file defines, using discovered Cargo crate roots when one
+/// contains it (root segment is the crate name, so `demo::engine` paths
+/// resolve), and the layout heuristic otherwise.
+pub fn module_for_path(abs: &Path, rel_fallback: &str, roots: &[CrateRoot]) -> Vec<String> {
+    let root = roots
+        .iter()
+        .filter(|root| abs.starts_with(&root.package_dir))
+        .max_by_key(|root| root.package_dir.components().count());
+    match root {
+        Some(root) if abs == root.lib_file => vec![root.name.clone()],
+        Some(root) => {
+            let pkg_rel = abs.strip_prefix(&root.package_dir).unwrap_or(abs);
+            let parts: Vec<String> = pkg_rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect();
+            // A custom lib root (`src/custom.rs`) declares its siblings
+            // from `src/custom/` as top-level modules, not `custom::` ones.
+            let lib_rel = root.lib_file.strip_prefix(&root.package_dir).unwrap_or(&root.lib_file);
+            let lib_stem = lib_rel.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+            let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+            if lib_stem != "lib"
+                && lib_stem != "main"
+                && !lib_stem.is_empty()
+                && parts.len() > 2
+                && parts[parts.len() - 2] == lib_stem
+            {
+                let mut trimmed: Vec<&str> = parts[..parts.len() - 2].to_vec();
+                trimmed.push(parts[parts.len() - 1]);
+                return module_from_parts(trimmed, &root.name);
+            }
+            module_from_parts(parts, &root.name)
+        }
+        None => {
+            // Anchor at the last `src` component when given an absolute
+            // path outside every discovered package.
+            let parts: Vec<&str> = rel_fallback.split('/').collect();
+            match parts.iter().rposition(|part| *part == "src") {
+                Some(at) if rel_fallback.starts_with('/') => {
+                    module_from_parts(parts[at..].to_vec(), "crate")
+                }
+                _ => module_from_parts(parts, "crate"),
+            }
+        }
+    }
+}
+
+/// Cargo packages under `base`, or the enclosing package when `base` is
+/// inside one. Manifest parsing is deliberately line-based and minimal:
+/// package/lib `name` and lib `path` are all module derivation needs.
+fn discover_crate_roots(base: &Path) -> Vec<CrateRoot> {
+    let mut manifests: Vec<PathBuf> = Vec::new();
+    let mut stack = vec![base.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_dir() {
+                let skip = path.file_name().and_then(|s| s.to_str()).is_some_and(|name| {
+                    matches!(name, "target" | ".git" | ".tokensave" | "node_modules")
+                });
+                if !skip {
+                    stack.push(path);
+                }
+            } else if ft.is_file() && path.file_name().is_some_and(|n| n == "Cargo.toml") {
+                manifests.push(path);
+            }
+        }
+    }
+    if manifests.is_empty() {
+        let mut dir = base.parent().map(Path::to_path_buf);
+        for _ in 0..8 {
+            let Some(parent) = dir else { break };
+            let candidate = parent.join("Cargo.toml");
+            if candidate.is_file() {
+                manifests.push(candidate);
+                break;
+            }
+            dir = parent.parent().map(Path::to_path_buf);
+        }
+    }
+    manifests.sort();
+    manifests.iter().filter_map(|manifest| parse_crate_root(manifest)).collect()
+}
+
+fn parse_crate_root(manifest: &Path) -> Option<CrateRoot> {
+    let text = std::fs::read_to_string(manifest).ok()?;
+    let package_dir = manifest.parent()?.to_path_buf();
+    let mut section = "";
+    let mut package_name: Option<String> = None;
+    let mut lib_name: Option<String> = None;
+    let mut lib_path: Option<String> = None;
+    for line in text.lines() {
+        let line = line.split('#').next().unwrap_or_default().trim();
+        if line.starts_with('[') {
+            section = line;
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else { continue };
+        let Some(value) = value.trim().strip_prefix('"').and_then(|v| v.strip_suffix('"')) else {
+            continue;
+        };
+        match (section, key.trim()) {
+            ("[package]", "name") => package_name = Some(value.to_string()),
+            ("[lib]", "name") => lib_name = Some(value.to_string()),
+            ("[lib]", "path") => lib_path = Some(value.to_string()),
+            _ => {}
+        }
+    }
+    let name = lib_name
+        .or(package_name)?
+        .replace('-', "_");
+    let lib_file = package_dir.join(lib_path.as_deref().unwrap_or("src/lib.rs"));
+    Some(CrateRoot {
+        name,
+        package_dir,
+        lib_file: lib_file.canonicalize().unwrap_or(lib_file),
+    })
+}
+
+fn module_from_parts(parts: Vec<&str>, root_name: &str) -> Vec<String> {
     let stem = |part: &str| part.strip_suffix(".rs").unwrap_or(part).replace('-', "_");
     let tail = |rest: &[&str]| -> Vec<String> {
         let mut out: Vec<String> = rest[..rest.len().saturating_sub(1)]
@@ -241,12 +379,12 @@ pub(crate) fn module_for_file(rel: &str) -> Vec<String> {
             module
         }
         ["src", rest @ ..] => {
-            let mut module = vec!["crate".to_string()];
+            let mut module = vec![root_name.to_string()];
             module.extend(tail(rest));
             module
         }
         rest => {
-            let mut module = vec!["crate".to_string()];
+            let mut module = vec![root_name.to_string()];
             module.extend(tail(rest));
             module
         }
@@ -256,6 +394,7 @@ pub(crate) fn module_for_file(rel: &str) -> Vec<String> {
 fn is_unrestricted_pub(vis: &syn::Visibility) -> bool {
     matches!(vis, syn::Visibility::Public(_))
 }
+
 
 fn is_cfg_test(attrs: &[syn::Attribute]) -> bool {
     attrs.iter().any(|attr| {
@@ -313,6 +452,7 @@ type ImportMap = BTreeMap<Vec<String>, BTreeMap<String, Option<(Vec<String>, Str
 
 #[derive(Default)]
 struct Collector {
+    crate_names: BTreeSet<String>,
     model: Model,
     imports: ImportMap,
     globs: BTreeMap<Vec<String>, Vec<Vec<String>>>,
@@ -507,11 +647,11 @@ impl Collector {
                 } else {
                     name.ident.to_string()
                 };
-                let target = resolve_use_prefix(&prefix, module).map(|m| (m, binding.clone()));
+                let target = resolve_use_prefix(&prefix, module, &self.crate_names).map(|m| (m, binding.clone()));
                 if name.ident == "self" {
                     // `use a::b::{self}`: binding is the module itself; keep
                     // it as a glob-like lookup root instead of an item.
-                    if let Some(m) = resolve_use_prefix(&prefix, module) {
+                    if let Some(m) = resolve_use_prefix(&prefix, module, &self.crate_names) {
                         self.globs.entry(module.to_vec()).or_default().push(m);
                     }
                 } else {
@@ -519,7 +659,7 @@ impl Collector {
                 }
             }
             syn::UseTree::Rename(rename) => {
-                let target = resolve_use_prefix(&prefix, module)
+                let target = resolve_use_prefix(&prefix, module, &self.crate_names)
                     .map(|m| (m, rename.ident.to_string()));
                 self.imports
                     .entry(module.to_vec())
@@ -532,7 +672,7 @@ impl Collector {
                 }
             }
             syn::UseTree::Glob(_) => {
-                if let Some(m) = resolve_use_prefix(&prefix, module) {
+                if let Some(m) = resolve_use_prefix(&prefix, module, &self.crate_names) {
                     self.globs.entry(module.to_vec()).or_default().push(m);
                 }
             }
@@ -544,7 +684,7 @@ impl Collector {
 
 /// Resolve a `use` path prefix (everything before the final binding) to an
 /// absolute module, or `None` for an external crate path.
-fn resolve_use_prefix(prefix: &[String], module: &[String]) -> Option<Vec<String>> {
+fn resolve_use_prefix(prefix: &[String], module: &[String], crate_names: &BTreeSet<String>) -> Option<Vec<String>> {
     match prefix.first().map(String::as_str) {
         Some("crate") => {
             let root = module.first().cloned().unwrap_or_else(|| "crate".to_string());
@@ -569,7 +709,9 @@ fn resolve_use_prefix(prefix: &[String], module: &[String]) -> Option<Vec<String
             out.extend(prefix[1..].iter().cloned());
             Some(out)
         }
-        Some(first) if module.first().map(String::as_str) == Some(first) => Some(prefix.to_vec()),
+        Some(first) if module.first().map(String::as_str) == Some(first) || crate_names.contains(first) => {
+            Some(prefix.to_vec())
+        }
         Some(_) => None,
         None => Some(module.to_vec()),
     }
@@ -1026,6 +1168,7 @@ impl Collector {
                 _ => None,
             }
         };
+        let crate_names = self.crate_names.clone();
         let resolve_path = |module: &[String], segments: &[String]| -> Option<usize> {
             let (name, prefix) = segments.split_last()?;
             let candidates: Vec<Vec<String>> = match prefix.first().map(String::as_str) {
@@ -1034,7 +1177,7 @@ impl Collector {
                     module_path.extend(prefix[1..].iter().cloned());
                     vec![module_path]
                 }
-                Some("super") => resolve_use_prefix(prefix, module).into_iter().collect(),
+                Some("super") => resolve_use_prefix(prefix, module, &crate_names).into_iter().collect(),
                 Some("self") => {
                     let mut module_path = module.to_vec();
                     module_path.extend(prefix[1..].iter().cloned());

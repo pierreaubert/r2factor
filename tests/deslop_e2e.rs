@@ -274,11 +274,11 @@ fn pass_through_forwards_to_another_module_are_reported() {
     let (ok, text) = deslop(tmp.path(), &["--lint", "pass-through"]);
     assert!(!ok, "pass-throughs should fail:\n{text}");
     assert!(text.contains("error[pass-through]"), "{text}");
-    assert!(text.contains("crate::outer::process"), "{text}");
-    assert!(text.contains("crate::shell::push"), "{text}");
+    assert!(text.contains("demo::outer::process"), "{text}");
+    assert!(text.contains("demo::shell::push"), "{text}");
     assert!(!text.contains("adapt"), "{text}");
     assert!(!text.contains("local_alias"), "{text}");
-    assert!(!text.contains("crate::queue"), "{text}");
+    assert!(!text.contains("demo::queue"), "{text}");
 }
 
 #[test]
@@ -324,7 +324,7 @@ fn vague_names_are_reported() {
     assert!(text.contains("DataManager"), "{text}");
     assert!(text.contains("process_data"), "{text}");
     assert!(!text.contains("SessionManager"), "{text}");
-    assert!(!text.contains("crate::queue"), "{text}");
+    assert!(!text.contains("demo::queue"), "{text}");
 }
 
 #[test]
@@ -537,4 +537,72 @@ fn repeated_function_bodies_are_reported() {
     assert!(!text.contains("unique"), "{text}");
     let (ok, text) = deslop(tmp.path(), &["--lint", "repetition", "--min-duplicate-tokens", "100000"]);
     assert!(ok, "huge threshold suppresses the report:\n{text}");
+}
+
+#[test]
+fn binary_root_references_library_by_crate_name() {
+    // A `src/bin` binary references its library by crate name (`demo::`),
+    // not `crate::`. Without manifest-aware crate roots the edge is
+    // invisible; with them, fan-out attributes `gather` to the library.
+    let tmp = tempfile::tempdir().expect("tempdir");
+    write_crate(
+        tmp.path(),
+        &[
+            ("src/lib.rs", "pub mod engine;\n"),
+            ("src/engine.rs", "pub fn run() -> u32 { 7 }\n"),
+            (
+                "src/bin/tool.rs",
+                "pub fn gather() -> u32 { demo::engine::run() }\nfn main() { let _ = gather(); }\n",
+            ),
+        ],
+    );
+    let (ok, text) = deslop(
+        tmp.path(),
+        &["--lint", "complex-function", "--max-fn-fanout", "0", "--no-tokensave"],
+    );
+    assert!(!ok, "crate-name path should resolve to the library:\n{text}");
+    assert!(text.contains("gather"), "{text}");
+}
+
+#[test]
+fn workspace_members_get_their_own_crate_roots() {
+    // Two member crates, each with a same-named module. Module identity
+    // must be per-crate (`alpha::engine` vs `beta::engine`), so a cycle
+    // inside one member is not merged with namesakes in the other.
+    let tmp = tempfile::tempdir().expect("tempdir");
+    fs::write(
+        tmp.path().join("Cargo.toml"),
+        "[workspace]\nmembers = [\"alpha\", \"beta\"]\nresolver = \"2\"\n",
+    )
+    .expect("write workspace manifest");
+    for (member, other) in [("alpha", "kinds"), ("beta", "socket")] {
+        let dir = tmp.path().join(member);
+        fs::create_dir_all(dir.join("src")).expect("mkdir member");
+        fs::write(
+            dir.join("Cargo.toml"),
+            format!("[package]\nname = \"{member}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"),
+        )
+        .expect("write member manifest");
+        fs::write(dir.join("src/lib.rs"), format!("pub mod {other};\npub mod engine;\n"))
+            .expect("write member lib");
+        fs::write(
+            dir.join("src/engine.rs"),
+            format!("use crate::{other}::Thing;\npub fn go() -> u32 {{ Thing::value() }}\n"),
+        )
+        .expect("write member engine");
+        fs::write(
+            dir.join(format!("src/{other}.rs")),
+            "use crate::engine::go;\npub struct Thing;\nimpl Thing { pub fn value() -> u32 { let _ = go; 1 } }\n",
+        )
+        .expect("write member other");
+    }
+    let diags = r2factor::deslop::check(tmp.path(), &r2factor::deslop::DeslopOptions {
+        lints: Some([r2factor::deslop::Lint::ModuleCycle].into_iter().collect()),
+        ..Default::default()
+    })
+    .expect("library deslop check");
+    let keys: Vec<&str> = diags.iter().map(|d| d.key.as_str()).collect();
+    assert_eq!(diags.len(), 2, "one cycle per member crate: {keys:?}");
+    assert!(keys.iter().any(|k| k.contains("alpha::")), "{keys:?}");
+    assert!(keys.iter().any(|k| k.contains("beta::")), "{keys:?}");
 }

@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use super::model::{FieldUse, Model, module_for_file};
+use super::model::{FieldUse, Model, module_for_path};
 
 /// A tokensave node, reduced to what matching needs.
 #[derive(Debug, Clone)]
@@ -62,7 +62,7 @@ fn load_and_augment(model: &mut Model, base: &Path) -> anyhow::Result<usize> {
                 id: node.id,
                 kind: node.kind.as_str().to_string(),
                 name: node.name,
-                file: node.file_path,
+                file: ts.project_root().join(&node.file_path).to_string_lossy().into_owned(),
                 line: node.start_line,
                 signature: node.signature,
             });
@@ -127,7 +127,7 @@ pub fn augment(model: &mut Model, nodes: &[SemanticNode], edges: &[SemanticEdge]
             continue;
         };
         landed += 1;
-        let target_module = module_for_file(&target.file);
+        let target_module = module_for_path(Path::new(&target.file), &target.file, &model.crate_roots);
         model.fns[fn_idx].semantic_modules.insert(target_module);
         if let Some(&item_idx) = node_item.get(edge.target.as_str()) {
             model.fns[fn_idx].resolved.insert(item_idx);
@@ -182,7 +182,7 @@ fn follow_reexports(
         };
         let Some(target) = node_by_id.get(target_id) else { continue };
         landed += 1;
-        model.fns[fn_idx].semantic_modules.insert(module_for_file(&target.file));
+        model.fns[fn_idx].semantic_modules.insert(module_for_path(Path::new(&target.file), &target.file, &model.crate_roots));
         if let Some(&item_idx) = node_item.get(target_id) {
             model.fns[fn_idx].resolved.insert(item_idx);
         }
