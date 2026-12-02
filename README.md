@@ -118,7 +118,9 @@ that are copies of each other up to local names and literals, over
 `--min-duplicate-tokens` normalized tokens). When a `.tokensave/` index
 exists, its semantic edges augment name resolution (re-exports, ambiguous
 names, call-return typing); `--no-tokensave` forces heuristics only.
-Exits 1 while error-severity diagnostics remain (`--warn` demotes a lint
+Each diagnostic carries a guided-fix suggestion (an r2factor command
+where an engine resolves the shape, e.g. `r2factor split` for
+`long-file`). Exits 1 while error-severity diagnostics remain (`--warn` demotes a lint
 to reported-but-passing, `--deny` promotes it back; every lint defaults
 to error);
 `--update-allow`/ `--allow`

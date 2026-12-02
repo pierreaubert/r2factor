@@ -161,6 +161,9 @@ fn long_file_and_wide_directory_use_thresholds() {
     assert!(!ok, "layout lints should fail:\n{text}");
     assert!(text.contains("error[long-file]"), "{text}");
     assert!(text.contains("error[wide-directory]"), "{text}");
+    // Guided fixes point at the r2factor engines that resolve these.
+    assert!(text.contains("r2factor split src/a.rs"), "{text}");
+    assert!(text.contains("r2factor combine-suggest"), "{text}");
     // The same crate passes layout at default thresholds (files are short,
     // the directory is narrow); shallow-module may still fire, so filter.
     let (_, text) = deslop(tmp.path(), &["--lint", "long-file,wide-directory"]);
@@ -231,6 +234,7 @@ fn json_output_is_machine_readable() {
     assert!(!out.status.success());
     let stdout = String::from_utf8_lossy(&out.stdout);
     let value: serde_json::Value = serde_json::from_str(&stdout).expect("valid JSON diagnostics");
+    assert!(value["diagnostics"][0]["suggestion"].is_string(), "{value}");
     let diags = value["diagnostics"].as_array().expect("diagnostics array");
     assert!(diags.iter().any(|d| d["lint"] == "module-cycle"), "{value}");
     assert!(value["errors"].as_u64().expect("errors count") >= 1);

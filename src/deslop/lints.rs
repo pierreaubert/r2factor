@@ -45,7 +45,46 @@ pub fn check(model: &Model, opts: &DeslopOptions) -> Vec<Diagnostic> {
 }
 
 fn diagnostic(lint: Lint, key: String, message: String, file: Option<String>, line: u32, notes: Vec<String>) -> Diagnostic {
-    Diagnostic { lint, severity: Severity::Error, key, message, file, line, notes }
+    let suggestion = suggestion_for(lint, &key, file.as_deref());
+    Diagnostic { lint, severity: Severity::Error, key, message, file, line, notes, suggestion }
+}
+
+/// The mechanical next step for each lint: an r2factor command where an
+/// engine resolves the shape, otherwise the first-principles question to
+/// answer before touching code.
+fn suggestion_for(lint: Lint, key: &str, file: Option<&str>) -> Option<String> {
+    let suggestion = match lint {
+        Lint::LongFile => format!(
+            "try `r2factor split {} --write` (dry-run without --write first)",
+            file.unwrap_or(key)
+        ),
+        Lint::WideDirectory => format!(
+            "try `r2factor combine-suggest {}` to group peer files under a new module",
+            if key == "." { ".".to_string() } else { key.to_string() }
+        ),
+        Lint::ModuleCycle => {
+            "decide which module is the lower layer; move the shared item down or invert one direction".to_string()
+        }
+        Lint::Tangle => {
+            "find the type that should own the shared knowledge and route the others through it".to_string()
+        }
+        Lint::FieldLeak => {
+            "add methods on the owner that do the outside work, then make the fields private              (or baseline with --update-allow if the type is a plain data transfer)"
+                .to_string()
+        }
+        Lint::ShallowModule => {
+            "hide detail behind fewer entry points, or merge this layer into its caller".to_string()
+        }
+        Lint::PassThrough => "inline it, call the callee directly, or make it hide a decision".to_string(),
+        Lint::VagueName => {
+            "rename after the decision this code hides; a name that cannot be pictured hides no decision yet".to_string()
+        }
+        Lint::ComplexFunction => {
+            "extract named phases into helpers; group related parameters into a struct".to_string()
+        }
+        Lint::Repetition => "extract one shared function and call it from each copy".to_string(),
+    };
+    Some(suggestion)
 }
 
 fn long_files(model: &Model, opts: &DeslopOptions) -> Vec<Diagnostic> {
@@ -449,7 +488,7 @@ fn pass_throughs(model: &Model, _opts: &DeslopOptions) -> Vec<Diagnostic> {
                 ),
                 Some(func.file.clone()),
                 func.line,
-                vec!["inline it, call the callee directly, or make it hide a decision".to_string()],
+                Vec::new(),
             ))
         })
         .collect()

@@ -110,6 +110,9 @@ pub struct Diagnostic {
     pub file: Option<String>,
     pub line: u32,
     pub notes: Vec<String>,
+    /// The suggested next step, naming the r2factor command that resolves
+    /// this shape when one applies.
+    pub suggestion: Option<String>,
 }
 
 impl Diagnostic {
@@ -282,6 +285,9 @@ pub fn render_text(diagnostics: &[Diagnostic], fixed_allowed: usize) -> String {
         for note in &diagnostic.notes {
             out.push_str(&format!("  = note: {note}\n"));
         }
+        if let Some(suggestion) = &diagnostic.suggestion {
+            out.push_str(&format!("  = help: {suggestion}\n"));
+        }
         out.push('\n');
     }
     if fixed_allowed > 0 {
@@ -313,6 +319,7 @@ pub fn render_json(diagnostics: &[Diagnostic], fixed_allowed: usize) -> String {
             "file": d.file,
             "line": d.line,
             "notes": d.notes,
+            "suggestion": d.suggestion,
         })).collect::<Vec<_>>(),
     });
     serde_json::to_string_pretty(&value).unwrap_or_default() + "\n"
@@ -381,6 +388,7 @@ mod tests {
             file: Some("src/big.rs".into()),
             line: 1,
             notes: Vec::new(),
+            suggestion: None,
         }];
         let tmp = tempfile::tempdir().expect("tempdir");
         let path = tmp.path().join("allow");
