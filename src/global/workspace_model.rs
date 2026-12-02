@@ -4,6 +4,7 @@
 //! package, target, file, and module ownership so later phases can avoid
 //! workspace-root guesses.
 
+use super::manifest::find_manifest;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -510,25 +511,6 @@ fn collect_rust_files(root: &Path) -> Result<Vec<PathBuf>> {
     Ok(out)
 }
 
-fn find_manifest(start: &Path) -> Option<PathBuf> {
-    let mut cur = if start.is_file() {
-        start.parent()?.to_path_buf()
-    } else {
-        start.to_path_buf()
-    };
-    if cur.as_os_str().is_empty() || cur.as_os_str() == "." {
-        cur = std::env::current_dir().ok()?;
-    }
-    loop {
-        let candidate = cur.join("Cargo.toml");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-        if !cur.pop() {
-            return None;
-        }
-    }
-}
 
 fn canonical_or_self(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())

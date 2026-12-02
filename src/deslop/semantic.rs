@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use super::model::{FieldUse, Model, module_for_path};
+use super::{ResolutionInfo, ResolutionMode};
 
 /// A tokensave node, reduced to what matching needs.
 #[derive(Debug, Clone)]
@@ -36,20 +37,49 @@ pub struct SemanticEdge {
     pub target: String,
 }
 
-/// Load the index (if any) and augment `model`. Never fails the caller.
-pub fn try_augment(model: &mut Model, base: &Path) {
+/// Whether an index updated at `index_updated` predates the newest
+/// checked source file (2s tolerance for write-then-index races). An
+/// index that was never built (`0`) is the caller's missing-index case,
+/// not staleness.
+pub(crate) fn is_stale(index_updated: u64, newest_source: u64) -> bool {
+    index_updated > 0 && newest_source > index_updated.saturating_add(2)
+}
+
+/// Load the index (if any) and augment `model`. Never fails the caller:
+/// any problem degrades to heuristic resolution, reported as such.
+pub fn try_augment(model: &mut Model, base: &Path) -> ResolutionInfo {
     match load_and_augment(model, base) {
-        Ok(0) => {}
-        Ok(edges) => eprintln!("[deslop] tokensave: {edges} semantic edge(s) folded in"),
-        Err(error) => eprintln!("[deslop] tokensave augmentation skipped: {error}"),
+        Ok(info) => {
+            if info.mode == ResolutionMode::Tokensave {
+                eprintln!(
+                    "[deslop] tokensave: {} semantic edge(s) folded in",
+                    info.semantic_edges
+                );
+                if info.stale {
+                    eprintln!(
+                        "[deslop] warning: tokensave index is stale (sources changed since last sync); \
+                         semantic edges may be missing or wrong — run `tokensave sync` or pass --no-tokensave"
+                    );
+                }
+            }
+            info
+        }
+        Err(error) => {
+            eprintln!("[deslop] tokensave augmentation skipped: {error}");
+            ResolutionInfo::default()
+        }
     }
 }
 
-fn load_and_augment(model: &mut Model, base: &Path) -> anyhow::Result<usize> {
+fn load_and_augment(model: &mut Model, base: &Path) -> anyhow::Result<ResolutionInfo> {
     let Some(root) = crate::tokensave::Tokensave::locate(base) else {
-        return Ok(0);
+        return Ok(ResolutionInfo::default());
     };
     let ts = crate::tokensave::Tokensave::open_safe(&root)?;
+    let stats = ts.stats().ok();
+    let index_updated = stats.map(|s| s.last_updated.max(s.last_sync_at));
+    let newest_source = model.files.iter().map(|f| f.mtime_secs).max().unwrap_or(0);
+    let stale = index_updated.is_some_and(|ts| is_stale(ts, newest_source));
     let mut nodes = Vec::new();
     for file in &model.files {
         let abs = base.join(&file.rel);
@@ -69,7 +99,12 @@ fn load_and_augment(model: &mut Model, base: &Path) -> anyhow::Result<usize> {
         }
     }
     if nodes.is_empty() {
-        return Ok(0);
+        return Ok(ResolutionInfo {
+            mode: ResolutionMode::Tokensave,
+            semantic_edges: 0,
+            stale,
+            index_updated,
+        });
     }
     let ids: Vec<String> = nodes.iter().map(|n| n.id.clone()).collect();
     let edges: Vec<SemanticEdge> = ts
@@ -82,7 +117,13 @@ fn load_and_augment(model: &mut Model, base: &Path) -> anyhow::Result<usize> {
         .into_iter()
         .map(|row| SemanticRef { from: row.from_node_id, reference: row.reference_name })
         .collect();
-    Ok(augment(model, &nodes, &edges, &refs))
+    let landed = augment(model, &nodes, &edges, &refs);
+    Ok(ResolutionInfo {
+        mode: ResolutionMode::Tokensave,
+        semantic_edges: landed,
+        stale,
+        index_updated,
+    })
 }
 
 /// Whether two file paths denote the same file, allowing different roots
@@ -370,5 +411,19 @@ mod tests {
         assert_eq!(model.field_uses.len(), 1, "{:?}", model.field_uses);
         assert_eq!(model.field_uses[0].type_item, 0);
         assert!(model.field_uses[0].write);
+    }
+}
+
+
+#[cfg(test)]
+mod stale_tests {
+    use super::is_stale;
+
+    #[test]
+    fn staleness_window() {
+        assert!(!is_stale(0, 1_000), "never-built is not stale");
+        assert!(!is_stale(100, 100));
+        assert!(!is_stale(100, 102), "within write-then-index tolerance");
+        assert!(is_stale(100, 103));
     }
 }

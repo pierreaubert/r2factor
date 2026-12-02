@@ -701,3 +701,48 @@ fn fix_write_splits_long_file_and_reports_fixed() {
     assert!(tmp.path().join("src/big.rs.bak").exists(), "backup kept: {text}");
     assert!(text.contains("fixed 1 diagnostic"), "{text}");
 }
+
+#[test]
+fn resolution_mode_is_stamped_and_baseline_records_it() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let mut store = String::new();
+    for i in 0..9 {
+        store.push_str(&format!("pub fn op{i}() -> u32 {{ {i} }}\n"));
+    }
+    write_crate(
+        tmp.path(),
+        &[("src/lib.rs", "pub mod store;\n"), ("src/store.rs", &store)],
+    );
+    // No .tokensave under the fixture: resolution is heuristic and the
+    // report says so, whatever the host machine has indexed elsewhere.
+    let out = Command::new(BIN)
+        .arg("deslop")
+        .arg(tmp.path())
+        .args(["--lint", "shallow-module", "--json"])
+        .output()
+        .expect("run deslop --json");
+    let value: serde_json::Value =
+        serde_json::from_str(&String::from_utf8_lossy(&out.stdout)).expect("valid JSON");
+    assert_eq!(value["resolution"]["mode"], "heuristic", "{value}");
+    assert_eq!(value["resolution"]["stale"], false, "{value}");
+
+    let allow = tmp.path().join(".deslop.allow");
+    let allow_arg = allow.to_str().expect("utf8").to_string();
+    let (ok, text) = deslop(tmp.path(), &["--update-allow", &allow_arg]);
+    assert!(ok, "{text}");
+    let written = fs::read_to_string(&allow).expect("read allow");
+    assert!(written.contains("# resolution: heuristic"), "{written}");
+
+    // Same mode: no mismatch warning.
+    let (ok, text) = deslop(tmp.path(), &["--allow", &allow_arg]);
+    assert!(ok, "{text}");
+    assert!(!text.contains("baseline was generated"), "{text}");
+
+    // A baseline recorded under the other mode warns instead of silently
+    // comparing incomparable diagnostic sets.
+    fs::write(&allow, written.replace("# resolution: heuristic", "# resolution: tokensave"))
+        .expect("rewrite allow");
+    let (ok, text) = deslop(tmp.path(), &["--allow", &allow_arg]);
+    assert!(ok, "mismatch warns but still applies the baseline:\n{text}");
+    assert!(text.contains("baseline was generated with tokensave resolution"), "{text}");
+}

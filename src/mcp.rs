@@ -577,7 +577,7 @@ fn lint_list_arg(args: &serde_json::Value, key: &str) -> Result<Option<String>, 
 }
 
 fn tool_deslop_check(args: &serde_json::Value) -> Result<String, String> {
-    use crate::deslop::{DeslopOptions, apply_allow, check, parse_lint_filter, read_allow, render_json, severity_overrides};
+    use crate::deslop::{DeslopOptions, apply_allow, check_with_report, parse_lint_filter, read_allow_file, render_json_report, severity_overrides};
     let path = args.get("path").and_then(|v| v.as_str()).unwrap_or(".");
     let number = |key: &str, default: usize| {
         args.get(key).and_then(|v| v.as_u64()).map(|v| v as usize).unwrap_or(default)
@@ -608,15 +608,19 @@ fn tool_deslop_check(args: &serde_json::Value) -> Result<String, String> {
             .transpose()
             .map_err(|e| e.to_string())?,
     };
-    let diagnostics = check(Path::new(path), &opts).map_err(|e| format!("deslop {path}: {e}"))?;
+    let report = check_with_report(Path::new(path), &opts).map_err(|e| format!("deslop {path}: {e}"))?;
+    let resolution = report.resolution;
     let (diagnostics, fixed) = match args.get("allow").and_then(|v| v.as_str()) {
         Some(allow_path) => {
-            let allow = read_allow(Path::new(allow_path)).map_err(|e| e.to_string())?;
-            apply_allow(diagnostics, &allow)
+            let allow = read_allow_file(Path::new(allow_path)).map_err(|e| e.to_string())?;
+            apply_allow(report.diagnostics, &allow.keys)
         }
-        None => (diagnostics, 0),
+        None => (report.diagnostics, 0),
     };
-    Ok(render_json(&diagnostics, fixed))
+    Ok(render_json_report(
+        &crate::deslop::CheckReport { diagnostics, resolution },
+        fixed,
+    ))
 }
 
 fn backups_list_descriptor() -> serde_json::Value {

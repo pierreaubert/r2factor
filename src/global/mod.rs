@@ -8,6 +8,7 @@ pub mod discover;
 pub mod global_plan;
 pub mod graph;
 pub mod health;
+pub mod manifest;
 pub mod refactor;
 pub mod rewrite;
 pub mod spec;

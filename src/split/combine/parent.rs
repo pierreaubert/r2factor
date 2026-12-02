@@ -1,3 +1,4 @@
+use super::facade::make_mod_decl;
 use anyhow::{Context, Result};
 use quote::ToTokens;
 use std::fs;
@@ -34,19 +35,6 @@ pub fn update_parent_module(
     Ok(rendered)
 }
 
-fn make_mod_decl(name: &str) -> Result<syn::Item> {
-    let ident = syn::parse_str::<syn::Ident>(name)?;
-    let item_mod = syn::ItemMod {
-        attrs: Vec::new(),
-        vis: syn::Visibility::Inherited,
-        unsafety: None,
-        mod_token: syn::token::Mod::default(),
-        ident,
-        content: None,
-        semi: Some(syn::token::Semi::default()),
-    };
-    Ok(syn::Item::Mod(item_mod))
-}
 
 /// Build a sibling backup path with `.bak` suffix.
 pub fn make_backup_path(original: &Path) -> Result<PathBuf> {

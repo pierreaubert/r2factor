@@ -122,6 +122,8 @@ pub struct FileInfo {
     /// Path relative to the checked root, with `/` separators.
     pub rel: String,
     pub lines: usize,
+    /// Modification time (unix seconds, 0 when unavailable).
+    pub mtime_secs: u64,
     /// An r2factor-generated facade (marked `r2factor:facade`): a
     /// mechanical index of declarations, not authored code.
     pub facade: bool,
@@ -180,9 +182,16 @@ pub fn build(root: &Path) -> Result<Model> {
             std::fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
         let module = module_for_path(&abs, &rel, &crate_roots);
         collector.model.modules.insert(module.clone());
+        let mtime_secs = std::fs::metadata(&path)
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|dur| dur.as_secs())
+            .unwrap_or(0);
         collector.model.files.push(FileInfo {
             rel: rel.clone(),
             lines: source.lines().count(),
+            mtime_secs,
             facade: source.lines().take(5).any(|line| line.contains("r2factor:facade")),
         });
         // Files that fail to parse still count for the layout lints.

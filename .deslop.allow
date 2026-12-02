@@ -1,4 +1,5 @@
 # r2factor deslop allow list: existing debt, one entry per line.
+# resolution: tokensave
 complex-function:r2factor::apply_deslop_fixes
 complex-function:r2factor::deslop::graph::strongly_connected
 complex-function:r2factor::deslop::lints::shallow_modules
@@ -23,7 +24,6 @@ complex-function:r2factor::write::render::facade::render_facade
 complex-function:r2factor::write::render::subfile::render_sub_file
 complex-function:r2factor::write::split_layout::SplitLayout::for_path
 complex-function:r2factor::write::uses::any::gpui_styled_method_hint_is_used
-complex-function:r2factor::write::uses::any::trait_method_hint_is_used
 complex-function:r2factor::write::uses::rebase::rebase_use_tree_super_for_cross_imports
 field-leak:CombinePlan
 field-leak:DeslopOptions
@@ -41,8 +41,6 @@ field-leak:SplitWriteTree
 field-leak:SymbolGraph
 module-cycle:r2factor::global::discover+r2factor::global::graph+r2factor::global::symbol_graph+r2factor::tokensave::evidence
 module-cycle:r2factor::global::refactor::misc+r2factor::split::combine::write+r2factor::verify::workspace_member_placeholder
-repetition:r2factor::global::discover::find_manifest+r2factor::global::workspace_model::find_manifest
-repetition:r2factor::split::combine::facade::make_mod_decl+r2factor::split::combine::parent::make_mod_decl
 shallow-module:r2factor::global::discover
 shallow-module:r2factor::global::global_plan
 shallow-module:r2factor::global::spec

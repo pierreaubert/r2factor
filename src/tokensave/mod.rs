@@ -25,6 +25,7 @@ pub struct TokensaveStats {
     pub edge_count: u64,
     pub file_count: u64,
     pub last_updated: u64,
+    pub last_sync_at: u64,
 }
 
 /// An unresolved reference recorded at a specific node (call site).
@@ -119,6 +120,7 @@ impl Tokensave {
             edge_count: stats.edge_count,
             file_count: stats.file_count,
             last_updated: stats.last_updated,
+            last_sync_at: stats.last_sync_at,
         })
     }
 

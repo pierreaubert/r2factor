@@ -195,511 +195,135 @@ pub(super) fn gpui_styled_method_hint_is_used(idents: &HashSet<String>) -> bool 
     any_ident(idents, METHODS) || any_prefixed_ident(idents, GENERATED_PREFIXES)
 }
 
+/// Trait bindings retained when a bucket only mentions the trait's
+/// provided methods (extension traits are imported once at a module root
+/// and used by methods/associated constructors in extracted buckets, so
+/// the trait name itself never appears in the bucket source).
+const TRAIT_METHOD_HINTS: &[(&str, &[&str])] = &[
+    ("AsRawFd", &["as_raw_fd"]),
+    ("FromRawFd", &["from_raw_fd"]),
+    ("OsStringExt", &["into_vec", "from_vec"]),
+    ("Aead", &["encrypt", "decrypt"]),
+    ("AeadInPlace", &["encrypt_in_place", "decrypt_in_place", "encrypt_in_place_detached", "decrypt_in_place_detached"]),
+    ("AsGenericAudioBufferRef", &["as_generic_audio_buffer_ref"]),
+    ("AudioMut", &["plane_mut", "plane_pair_mut"]),
+    ("DeviceTrait", &["build_input_stream", "build_output_stream", "default_input_config", "default_output_config", "description", "id", "name", "supported_input_configs", "supported_output_configs"]),
+    ("HostTrait", &["default_input_device", "default_output_device", "devices", "input_devices", "output_devices"]),
+    ("StreamTrait", &["play", "pause"]),
+    ("MediaSource", &["is_seekable"]),
+    ("CopyToUninit", &["copy_to_uninit"]),
+    ("Plugin", &["process", "process_f64", "reset", "info"]),
+    ("Host", &["add_plugin", "get_plugin", "get_plugin_data", "remove_plugin", "process", "reset", "take_analyzer_contention_stats"]),
+    ("ReadBytes", &["pos", "ignore_bytes", "read_byte", "read_i16", "read_u16", "read_u32", "read_quad_bytes"]),
+    ("Sample", &["from_sample", "to_sample"]),
+    ("SerializeStruct", &["serialize_field", "skip_field", "end"]),
+    ("Engine", &["encode", "encode_string", "decode", "decode_vec"]),
+    ("DecodeAll", &["decode_all"]),
+    ("Encode", &["encode", "using_encoded"]),
+    ("Rng", &["random", "random_range", "random_bool", "random_ratio", "fill"]),
+    ("SeedableRng", &["seed_from_u64", "from_rng", "from_seed", "from_os_rng"]),
+    ("WriteBytesExt", &["write_i8", "write_i16", "write_i32", "write_i64", "write_u8", "write_u16", "write_u32", "write_u64", "write_f32", "write_f64"]),
+    ("ReadBytesExt", &["read_i8", "read_i16", "read_i24", "read_i32", "read_i64", "read_i128", "read_u8", "read_u16", "read_u24", "read_u32", "read_u64", "read_u128", "read_f32", "read_f64"]),
+    ("Read", &["read", "read_exact", "read_to_end", "read_to_string"]),
+    ("Write", &["write", "write_all", "write_fmt", "write_str", "writeln"]),
+    ("AsyncReadExt", &["read", "read_exact", "read_to_end", "read_to_string"]),
+    ("AsyncSeekExt", &["seek"]),
+    ("AsyncWriteExt", &["flush", "shutdown", "write", "write_all"]),
+    ("Context", &["context", "with_context"]),
+    ("FutureExt", &["boxed", "shared"]),
+    ("StreamExt", &["next", "try_next"]),
+    ("Platform", &["text_system", "write_to_clipboard", "read_from_clipboard", "active_window"]),
+    ("Deref", &["deref"]),
+    ("BorrowAppContext", &["update_global"]),
+    ("FromStr", &["from_str"]),
+    ("ValueEnum", &["from_str", "value_variants"]),
+    ("Parser", &["parse", "try_parse", "parse_from", "try_parse_from", "update_from", "try_update_from"]),
+    ("KeyInit", &["new", "new_from_slice"]),
+    ("Spanned", &["span"]),
+    ("Digest", &["digest", "finalize", "finalize_reset", "chain_update", "new", "update", "reset", "output_size"]),
+    ("BufRead", &["lines", "read_line", "read_until", "fill_buf", "consume", "has_data_left", "split"]),
+    ("Zero", &["zero", "is_zero", "set_zero"]),
+    ("IsZero", &["is_zero"]),
+    ("Refineable", &["refine", "refined"]),
+    ("UnicodeSegmentation", &["split_word_bound_indices", "split_word_bounds", "unicode_word_indices", "unicode_words", "grapheme_indices", "graphemes"]),
+    ("Resampler", &["process", "process_into_buffer", "reset", "input_frames_max", "input_frames_next", "output_frames_max", "output_delay", "nbr_channels"]),
+    ("LinearOperator", &["num_rows", "num_cols", "apply", "apply_into", "apply_transpose", "apply_transpose_into", "apply_hermitian", "is_square"]),
+    ("Itertools", &["find_or_first", "find_or_last", "collect_vec", "join", "sorted", "fold_while"]),
+    ("TaffyGridLine", &["from_line_index"]),
+    ("TaffyGridSpan", &["from_span"]),
+    ("AnimationDecoder", &["into_frames"]),
+    ("Half", &["half"]),
+    ("Scale", &["invert"]),
+    ("DesignExt", &["design"]),
+    ("AppContext", &["new"]),
+    ("StyledImage", &["image_style", "grayscale", "object_fit", "with_fallback", "with_loading"]),
+    ("ParentElement", &["extend", "child", "children"]),
+    ("InteractiveElement", &["interactivity", "group", "id", "track_focus", "tab_stop", "tab_index", "tab_group", "key_context", "hover", "group_hover", "on_mouse_down", "debug_selector", "capture_any_mouse_down", "on_any_mouse_down", "on_mouse_up", "capture_any_mouse_up", "on_mouse_pressure", "capture_mouse_pressure", "on_mouse_down_out", "on_mouse_up_out", "on_mouse_move", "on_drag_move", "on_scroll_wheel", "on_pinch", "capture_pinch", "capture_action", "on_action", "on_boxed_action", "on_key_down", "capture_key_down", "on_key_up", "capture_key_up", "on_modifiers_changed", "drag_over", "group_drag_over", "on_drop", "can_drop", "occlude", "window_control_area", "block_mouse_except_scroll", "focus", "in_focus", "focus_visible"]),
+    ("StatefulInteractiveElement", &["role", "aria_label", "aria_active_descendant", "a11y_synthetic_children", "aria_selected", "aria_expanded", "aria_toggled", "aria_numeric_value", "aria_numeric_value_step", "aria_value", "aria_placeholder", "aria_min_numeric_value", "aria_max_numeric_value", "aria_orientation", "aria_level", "aria_position_in_set", "aria_size_of_set", "aria_row_index", "aria_column_index", "aria_row_count", "aria_column_count", "on_a11y_action", "focusable", "overflow_scroll", "overflow_x_scroll", "overflow_y_scroll", "track_scroll", "anchor_scroll", "active", "group_active", "on_click", "on_aux_click", "on_drag", "on_hover", "tooltip", "hoverable_tooltip", "tooltip_show_delay"]),
+    ("IntoElement", &["into_element", "into_any_element"]),
+    ("RenderOnce", &["render"]),
+    ("Render", &["render"]),
+    ("FluentBuilder", &["map", "when", "when_else", "when_some", "when_none"]),
+    ("PlayerAdapter", &["current_song", "next", "pause", "play", "playlist_info", "previous", "set_volume", "status", "stop"]),
+    ("PluginEditingManager", &["sync_spectrum_visible", "add_plugin", "toggle_plugin", "move_plugin_up", "move_plugin_down", "select_next_plugin", "select_previous_plugin", "remove_plugin", "get_editing_plugin", "get_editing_plugin_mut", "select_next_param", "select_previous_param", "adjust_selected_param", "set_plugin_param", "set_plugin_param_string", "set_spectrum_tilt_correction", "set_spectrum_tilt_reference", "reset_plugin_param", "load_apo_file", "load_sofa_file", "add_eq_band", "remove_eq_band", "toggle_eq_band_mute", "toggle_eq_band_solo", "set_eq_per_channel_mode", "cycle_eq_filter_topology", "cycle_eq_filter_lambda", "add_eq_kautz_section", "pop_eq_kautz_section", "refresh_plugin_presets", "save_plugin_chain", "save_selected_preset", "load_plugin_chain", "load_selected_preset", "select_next_preset", "select_previous_preset", "toggle_chain_bypass", "toggle_chain_autogain", "toggle_plugin_solo", "apply_matrix_mono", "apply_matrix_ms"]),
+    ("LevelMeterManager", &["update_level_meter_groups", "update_level_meter_peak_hold", "set_level_meter_mute", "set_level_meter_solo", "set_level_meter_dim"]),
+    ("TuiEditablePlugin", &["get_descriptors"]),
+    ("ParamSectionStyle", &["param_section_style", "param_section_style_lg"]),
+    ("ThemeExt", &["theme"]),
+    ("AccessibilityExt", &["register_accessible"]),
+    ("BoolExt", &["to_objc"]),
+    ("NSStringExt", &["to_str"]),
+    ("NSString", &["UTF8String"]),
+    ("NSURL", &["absoluteString"]),
+    ("NSArray", &["count", "objectAtIndex"]),
+    ("NSDictionary", &["objectForKey_"]),
+    ("NSFastEnumeration", &["iter"]),
+    ("NSControl", &["setEnabled_", "isEnabled_"]),
+    ("NSVisualEffectView", &["setState_"]),
+    ("PlatformKeyboardLayout", &["id"]),
+    ("OsStrExt", &["from_bytes", "as_bytes"]),
+    ("TCFType", &["as_CFTypeRef", "as_concrete_TypeRef", "wrap_under_create_rule", "wrap_under_get_rule"]),
+    ("ResultExt", &["log_err"]),
+    ("Hash", &["hash"]),
+    ("Hasher", &["finish", "write", "write_u8", "write_u16", "write_u32", "write_u64", "write_usize"]),
+    ("Seek", &["seek"]),
+    ("SliceRandom", &["shuffle", "choose", "choose_multiple", "choose_weighted", "partial_shuffle"]),
+    ("SymbolicTraitAccessors", &["is_monospace", "is_italic"]),
+    ("TraitAccessors", &["normalized_slant", "normalized_weight", "normalized_width"]),
+    ("ToTokens", &["to_token_stream"]),
+    ("Inflector", &["to_snake_case", "to_pascal_case", "to_screaming_snake_case"]),
+    ("ExposeSecret", &["expose_secret"]),
+    ("Pair", &["LEN", "from_ss58check", "to_ss58check", "from_ss58check_with_version", "to_ss58check_with_version"]),
+    ("CryptoBytes", &["to_ss58check", "from_ss58check"]),
+    ("Decode", &["decode"]),
+    ("One", &["one", "is_one"]),
+    ("Bounded", &["min_value", "max_value"]),
+    ("CheckedAdd", &["checked_add"]),
+    ("CheckedSub", &["checked_sub"]),
+    ("CheckedMul", &["checked_mul"]),
+    ("CheckedDiv", &["checked_div"]),
+    ("Saturating", &["saturating_add", "saturating_sub", "saturating_mul", "saturating_div"]),
+    ("SaturatedConversion", &["saturated_into", "saturated_from"]),
+    ("UniqueSaturatedInto", &["unique_saturated_into"]),
+    ("Convert", &["convert"]),
+    ("StaticLookup", &["lookup"]),
+    ("Verify", &["verify"]),
+    ("IdentifyAccount", &["into_account"]),
+    ("AppKey", &["ID"]),
+    ("OpaqueKeys", &["key_ids"]),
+];
+
 pub(super) fn trait_method_hint_is_used(binding: &str, idents: &HashSet<String>) -> bool {
     match binding {
-        // Unix extension traits are commonly imported once at a platform
-        // module's root and then used by methods/associated constructors in
-        // extracted child buckets. Their trait names do not appear in the
-        // child source, so retain the import when the provided method does.
-        "AsRawFd" => idents.contains("as_raw_fd"),
-        "FromRawFd" => idents.contains("from_raw_fd"),
-        "OsStringExt" => idents.contains("into_vec") || idents.contains("from_vec"),
-        "Aead" => idents.contains("encrypt") || idents.contains("decrypt"),
-        "AeadInPlace" => {
-            idents.contains("encrypt_in_place")
-                || idents.contains("decrypt_in_place")
-                || idents.contains("encrypt_in_place_detached")
-                || idents.contains("decrypt_in_place_detached")
-        }
-        "AsGenericAudioBufferRef" => idents.contains("as_generic_audio_buffer_ref"),
-        "AudioMut" => idents.contains("plane_mut") || idents.contains("plane_pair_mut"),
-        "DeviceTrait" => {
-            idents.contains("build_input_stream")
-                || idents.contains("build_output_stream")
-                || idents.contains("default_input_config")
-                || idents.contains("default_output_config")
-                || idents.contains("description")
-                || idents.contains("id")
-                || idents.contains("name")
-                || idents.contains("supported_input_configs")
-                || idents.contains("supported_output_configs")
-        }
-        "HostTrait" => {
-            idents.contains("default_input_device")
-                || idents.contains("default_output_device")
-                || idents.contains("devices")
-                || idents.contains("input_devices")
-                || idents.contains("output_devices")
-        }
-        "StreamTrait" => idents.contains("play") || idents.contains("pause"),
-        "MediaSource" => idents.contains("is_seekable"),
-        "CopyToUninit" => idents.contains("copy_to_uninit"),
-        "Plugin" => {
-            idents.contains("process")
-                || idents.contains("process_f64")
-                || idents.contains("reset")
-                || idents.contains("info")
-        }
-        "Host" => {
-            idents.contains("add_plugin")
-                || idents.contains("get_plugin")
-                || idents.contains("get_plugin_data")
-                || idents.contains("remove_plugin")
-                || idents.contains("process")
-                || idents.contains("reset")
-                || idents.contains("take_analyzer_contention_stats")
-        }
-        "ReadBytes" => {
-            idents.contains("pos")
-                || idents.contains("ignore_bytes")
-                || idents.contains("read_byte")
-                || idents.contains("read_i16")
-                || idents.contains("read_u16")
-                || idents.contains("read_u32")
-                || idents.contains("read_quad_bytes")
-        }
-        "Sample" => idents.contains("from_sample") || idents.contains("to_sample"),
-        "SerializeStruct" => {
-            idents.contains("serialize_field")
-                || idents.contains("skip_field")
-                || idents.contains("end")
-        }
-        "Engine" => {
-            idents.contains("encode")
-                || idents.contains("encode_string")
-                || idents.contains("decode")
-                || idents.contains("decode_vec")
-        }
-        "DecodeAll" => idents.contains("decode_all"),
-        "Encode" => idents.contains("encode") || idents.contains("using_encoded"),
-        "Rng" => {
-            idents.contains("random")
-                || idents.contains("random_range")
-                || idents.contains("random_bool")
-                || idents.contains("random_ratio")
-                || idents.contains("fill")
-        }
-        "SeedableRng" => {
-            idents.contains("seed_from_u64")
-                || idents.contains("from_rng")
-                || idents.contains("from_seed")
-                || idents.contains("from_os_rng")
-        }
-        "WriteBytesExt" => {
-            idents.contains("write_i8")
-                || idents.contains("write_i16")
-                || idents.contains("write_i32")
-                || idents.contains("write_i64")
-                || idents.contains("write_u8")
-                || idents.contains("write_u16")
-                || idents.contains("write_u32")
-                || idents.contains("write_u64")
-                || idents.contains("write_f32")
-                || idents.contains("write_f64")
-        }
-        "ReadBytesExt" => {
-            idents.contains("read_i8")
-                || idents.contains("read_i16")
-                || idents.contains("read_i24")
-                || idents.contains("read_i32")
-                || idents.contains("read_i64")
-                || idents.contains("read_i128")
-                || idents.contains("read_u8")
-                || idents.contains("read_u16")
-                || idents.contains("read_u24")
-                || idents.contains("read_u32")
-                || idents.contains("read_u64")
-                || idents.contains("read_u128")
-                || idents.contains("read_f32")
-                || idents.contains("read_f64")
-        }
-        "Read" => {
-            idents.contains("read")
-                || idents.contains("read_exact")
-                || idents.contains("read_to_end")
-                || idents.contains("read_to_string")
-        }
-        "Write" => {
-            idents.contains("write")
-                || idents.contains("write_all")
-                || idents.contains("write_fmt")
-                || idents.contains("write_str")
-                || idents.contains("writeln")
-        }
-        "AsyncReadExt" => {
-            idents.contains("read")
-                || idents.contains("read_exact")
-                || idents.contains("read_to_end")
-                || idents.contains("read_to_string")
-        }
-        "AsyncSeekExt" => idents.contains("seek"),
-        "AsyncWriteExt" => {
-            idents.contains("flush")
-                || idents.contains("shutdown")
-                || idents.contains("write")
-                || idents.contains("write_all")
-        }
-        "Context" => idents.contains("context") || idents.contains("with_context"),
-        "FutureExt" => idents.contains("boxed") || idents.contains("shared"),
-        "StreamExt" => idents.contains("next") || idents.contains("try_next"),
-        "Platform" => {
-            idents.contains("text_system")
-                || idents.contains("write_to_clipboard")
-                || idents.contains("read_from_clipboard")
-                || idents.contains("active_window")
-        }
-        "Deref" => idents.contains("deref"),
-        "BorrowAppContext" => idents.contains("update_global"),
-        "FromStr" => idents.contains("from_str"),
-        "ValueEnum" => idents.contains("from_str") || idents.contains("value_variants"),
-        // clap's `Parser` is used through associated calls on the derived
-        // type (`Cli::parse()`, `Cli::try_parse_from(...)`) in a bucket
-        // that never names the trait itself.
-        "Parser" => any_ident(
-            idents,
-            &[
-                "parse",
-                "try_parse",
-                "parse_from",
-                "try_parse_from",
-                "update_from",
-                "try_update_from",
-            ],
-        ),
-        "KeyInit" => idents.contains("new") || idents.contains("new_from_slice"),
-        "Spanned" => idents.contains("span"),
-        "Digest" => {
-            idents.contains("digest")
-                || idents.contains("finalize")
-                || idents.contains("finalize_reset")
-                || idents.contains("chain_update")
-                || idents.contains("new")
-                || idents.contains("update")
-                || idents.contains("reset")
-                || idents.contains("output_size")
-        }
-        "BufRead" => {
-            idents.contains("lines")
-                || idents.contains("read_line")
-                || idents.contains("read_until")
-                || idents.contains("fill_buf")
-                || idents.contains("consume")
-                || idents.contains("has_data_left")
-                || idents.contains("split")
-        }
-        "Zero" => {
-            idents.contains("zero") || idents.contains("is_zero") || idents.contains("set_zero")
-        }
-        "IsZero" => idents.contains("is_zero"),
-        "Refineable" => idents.contains("refine") || idents.contains("refined"),
-        "UnicodeSegmentation" => {
-            idents.contains("split_word_bound_indices")
-                || idents.contains("split_word_bounds")
-                || idents.contains("unicode_word_indices")
-                || idents.contains("unicode_words")
-                || idents.contains("grapheme_indices")
-                || idents.contains("graphemes")
-        }
-        "Resampler" => {
-            idents.contains("process")
-                || idents.contains("process_into_buffer")
-                || idents.contains("reset")
-                || idents.contains("input_frames_max")
-                || idents.contains("input_frames_next")
-                || idents.contains("output_frames_max")
-                || idents.contains("output_delay")
-                || idents.contains("nbr_channels")
-        }
-        "LinearOperator" => {
-            idents.contains("num_rows")
-                || idents.contains("num_cols")
-                || idents.contains("apply")
-                || idents.contains("apply_into")
-                || idents.contains("apply_transpose")
-                || idents.contains("apply_transpose_into")
-                || idents.contains("apply_hermitian")
-                || idents.contains("is_square")
-        }
-        "Itertools" => {
-            idents.contains("find_or_first")
-                || idents.contains("find_or_last")
-                || idents.contains("collect_vec")
-                || idents.contains("join")
-                || idents.contains("sorted")
-                || idents.contains("fold_while")
-        }
-        "TaffyGridLine" => idents.contains("from_line_index"),
-        "TaffyGridSpan" => idents.contains("from_span"),
-        "AnimationDecoder" => idents.contains("into_frames"),
-        "Half" => idents.contains("half"),
-        "Scale" => idents.contains("invert"),
-        "DesignExt" => idents.contains("design"),
-        "AppContext" => idents.contains("new"),
         "Styled" => gpui_styled_method_hint_is_used(idents),
-        "StyledImage" => any_ident(
-            idents,
-            &[
-                "image_style",
-                "grayscale",
-                "object_fit",
-                "with_fallback",
-                "with_loading",
-            ],
-        ),
-        "ParentElement" => any_ident(idents, &["extend", "child", "children"]),
-        "InteractiveElement" => any_ident(
-            idents,
-            &[
-                "interactivity",
-                "group",
-                "id",
-                "track_focus",
-                "tab_stop",
-                "tab_index",
-                "tab_group",
-                "key_context",
-                "hover",
-                "group_hover",
-                "on_mouse_down",
-                "debug_selector",
-                "capture_any_mouse_down",
-                "on_any_mouse_down",
-                "on_mouse_up",
-                "capture_any_mouse_up",
-                "on_mouse_pressure",
-                "capture_mouse_pressure",
-                "on_mouse_down_out",
-                "on_mouse_up_out",
-                "on_mouse_move",
-                "on_drag_move",
-                "on_scroll_wheel",
-                "on_pinch",
-                "capture_pinch",
-                "capture_action",
-                "on_action",
-                "on_boxed_action",
-                "on_key_down",
-                "capture_key_down",
-                "on_key_up",
-                "capture_key_up",
-                "on_modifiers_changed",
-                "drag_over",
-                "group_drag_over",
-                "on_drop",
-                "can_drop",
-                "occlude",
-                "window_control_area",
-                "block_mouse_except_scroll",
-                "focus",
-                "in_focus",
-                "focus_visible",
-            ],
-        ),
-        "StatefulInteractiveElement" => any_ident(
-            idents,
-            &[
-                "role",
-                "aria_label",
-                "aria_active_descendant",
-                "a11y_synthetic_children",
-                "aria_selected",
-                "aria_expanded",
-                "aria_toggled",
-                "aria_numeric_value",
-                "aria_numeric_value_step",
-                "aria_value",
-                "aria_placeholder",
-                "aria_min_numeric_value",
-                "aria_max_numeric_value",
-                "aria_orientation",
-                "aria_level",
-                "aria_position_in_set",
-                "aria_size_of_set",
-                "aria_row_index",
-                "aria_column_index",
-                "aria_row_count",
-                "aria_column_count",
-                "on_a11y_action",
-                "focusable",
-                "overflow_scroll",
-                "overflow_x_scroll",
-                "overflow_y_scroll",
-                "track_scroll",
-                "anchor_scroll",
-                "active",
-                "group_active",
-                "on_click",
-                "on_aux_click",
-                "on_drag",
-                "on_hover",
-                "tooltip",
-                "hoverable_tooltip",
-                "tooltip_show_delay",
-            ],
-        ),
-        "IntoElement" => any_ident(idents, &["into_element", "into_any_element"]),
-        "RenderOnce" | "Render" => idents.contains("render"),
-        "FluentBuilder" => any_ident(
-            idents,
-            &["map", "when", "when_else", "when_some", "when_none"],
-        ),
-        "PlayerAdapter" => {
-            idents.contains("current_song")
-                || idents.contains("next")
-                || idents.contains("pause")
-                || idents.contains("play")
-                || idents.contains("playlist_info")
-                || idents.contains("previous")
-                || idents.contains("set_volume")
-                || idents.contains("status")
-                || idents.contains("stop")
-        }
-        "PluginEditingManager" => {
-            idents.contains("sync_spectrum_visible")
-                || idents.contains("add_plugin")
-                || idents.contains("toggle_plugin")
-                || idents.contains("move_plugin_up")
-                || idents.contains("move_plugin_down")
-                || idents.contains("select_next_plugin")
-                || idents.contains("select_previous_plugin")
-                || idents.contains("remove_plugin")
-                || idents.contains("get_editing_plugin")
-                || idents.contains("get_editing_plugin_mut")
-                || idents.contains("select_next_param")
-                || idents.contains("select_previous_param")
-                || idents.contains("adjust_selected_param")
-                || idents.contains("set_plugin_param")
-                || idents.contains("set_plugin_param_string")
-                || idents.contains("set_spectrum_tilt_correction")
-                || idents.contains("set_spectrum_tilt_reference")
-                || idents.contains("reset_plugin_param")
-                || idents.contains("load_apo_file")
-                || idents.contains("load_sofa_file")
-                || idents.contains("add_eq_band")
-                || idents.contains("remove_eq_band")
-                || idents.contains("toggle_eq_band_mute")
-                || idents.contains("toggle_eq_band_solo")
-                || idents.contains("set_eq_per_channel_mode")
-                || idents.contains("cycle_eq_filter_topology")
-                || idents.contains("cycle_eq_filter_lambda")
-                || idents.contains("add_eq_kautz_section")
-                || idents.contains("pop_eq_kautz_section")
-                || idents.contains("refresh_plugin_presets")
-                || idents.contains("save_plugin_chain")
-                || idents.contains("save_selected_preset")
-                || idents.contains("load_plugin_chain")
-                || idents.contains("load_selected_preset")
-                || idents.contains("select_next_preset")
-                || idents.contains("select_previous_preset")
-                || idents.contains("toggle_chain_bypass")
-                || idents.contains("toggle_chain_autogain")
-                || idents.contains("toggle_plugin_solo")
-                || idents.contains("apply_matrix_mono")
-                || idents.contains("apply_matrix_ms")
-        }
-        "LevelMeterManager" => {
-            idents.contains("update_level_meter_groups")
-                || idents.contains("update_level_meter_peak_hold")
-                || idents.contains("set_level_meter_mute")
-                || idents.contains("set_level_meter_solo")
-                || idents.contains("set_level_meter_dim")
-        }
-        "TuiEditablePlugin" => idents.contains("get_descriptors"),
-        "ParamSectionStyle" => {
-            idents.contains("param_section_style") || idents.contains("param_section_style_lg")
-        }
-        "ThemeExt" => idents.contains("theme"),
-        "AccessibilityExt" => idents.contains("register_accessible"),
-        "BoolExt" => idents.contains("to_objc"),
-        "NSStringExt" => idents.contains("to_str"),
-        "NSString" => idents.contains("UTF8String"),
-        "NSURL" => idents.contains("absoluteString"),
-        "NSArray" => idents.contains("count") || idents.contains("objectAtIndex"),
-        "NSDictionary" => idents.contains("objectForKey_"),
-        "NSFastEnumeration" => idents.contains("iter"),
-        "NSControl" => idents.contains("setEnabled_") || idents.contains("isEnabled_"),
-        "NSVisualEffectView" => idents.contains("setState_"),
-        "PlatformKeyboardLayout" => idents.contains("id"),
-        "OsStrExt" => idents.contains("from_bytes") || idents.contains("as_bytes"),
-        "TCFType" => {
-            idents.contains("as_CFTypeRef")
-                || idents.contains("as_concrete_TypeRef")
-                || idents.contains("wrap_under_create_rule")
-                || idents.contains("wrap_under_get_rule")
-        }
-        "ResultExt" => idents.contains("log_err"),
-        "Hash" => idents.contains("hash"),
-        "Hasher" => {
-            idents.contains("finish")
-                || idents.contains("write")
-                || idents.contains("write_u8")
-                || idents.contains("write_u16")
-                || idents.contains("write_u32")
-                || idents.contains("write_u64")
-                || idents.contains("write_usize")
-        }
-        "Seek" => idents.contains("seek"),
-        "SliceRandom" => {
-            idents.contains("shuffle")
-                || idents.contains("choose")
-                || idents.contains("choose_multiple")
-                || idents.contains("choose_weighted")
-                || idents.contains("partial_shuffle")
-        }
-        "SymbolicTraitAccessors" => idents.contains("is_monospace") || idents.contains("is_italic"),
-        "TraitAccessors" => {
-            idents.contains("normalized_slant")
-                || idents.contains("normalized_weight")
-                || idents.contains("normalized_width")
-        }
-        // syn visitor traits: every provided method is named `visit_*`
-        // (`VisitMut`: `visit_*_mut`, `Fold`: `fold_*`). A caller bucket
-        // invokes them on a visitor whose struct/`impl` lives in a sibling
-        // bucket, so the trait name itself never appears in its source.
         "Visit" => idents.iter().any(|ident| ident.starts_with("visit_")),
         "VisitMut" => idents
             .iter()
             .any(|ident| ident.starts_with("visit_") && ident.ends_with("_mut")),
         "Fold" => idents.iter().any(|ident| ident.starts_with("fold_")),
-        "ToTokens" => idents.contains("to_token_stream"),
-        "Inflector" => {
-            idents.contains("to_snake_case")
-                || idents.contains("to_pascal_case")
-                || idents.contains("to_screaming_snake_case")
-        }
-        "ExposeSecret" => idents.contains("expose_secret"),
-        "Pair" => {
-            idents.contains("LEN")
-                || idents.contains("from_ss58check")
-                || idents.contains("to_ss58check")
-                || idents.contains("from_ss58check_with_version")
-                || idents.contains("to_ss58check_with_version")
-        }
-        "CryptoBytes" => idents.contains("to_ss58check") || idents.contains("from_ss58check"),
-        "Decode" => idents.contains("decode"),
-        "One" => idents.contains("one") || idents.contains("is_one"),
-        "Bounded" => idents.contains("min_value") || idents.contains("max_value"),
-        "CheckedAdd" => idents.contains("checked_add"),
-        "CheckedSub" => idents.contains("checked_sub"),
-        "CheckedMul" => idents.contains("checked_mul"),
-        "CheckedDiv" => idents.contains("checked_div"),
-        "Saturating" => {
-            idents.contains("saturating_add")
-                || idents.contains("saturating_sub")
-                || idents.contains("saturating_mul")
-                || idents.contains("saturating_div")
-        }
-        "SaturatedConversion" => {
-            idents.contains("saturated_into") || idents.contains("saturated_from")
-        }
-        "UniqueSaturatedInto" => idents.contains("unique_saturated_into"),
-        "Convert" => idents.contains("convert"),
-        "StaticLookup" => idents.contains("lookup"),
-        "Verify" => idents.contains("verify"),
-        "IdentifyAccount" => idents.contains("into_account"),
-        "AppKey" => idents.contains("ID"),
-        "OpaqueKeys" => idents.contains("key_ids"),
-        _ => false,
+        _ => TRAIT_METHOD_HINTS
+            .iter()
+            .find(|(name, _)| *name == binding)
+            .is_some_and(|(_, methods)| any_ident(idents, methods)),
     }
 }
-

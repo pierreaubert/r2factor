@@ -109,6 +109,48 @@ pub struct FixAction {
     pub executable: bool,
 }
 
+/// How references were resolved for a run. Results legitimately differ
+/// between modes, so every report and baseline records which one
+/// produced it instead of silently mixing incomparable diagnostic sets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ResolutionMode {
+    /// A tokensave index supplied semantic edges.
+    Tokensave,
+    /// Syntactic heuristics only (no usable index).
+    Heuristic,
+}
+
+impl ResolutionMode {
+    pub fn name(self) -> &'static str {
+        match self {
+            ResolutionMode::Tokensave => "tokensave",
+            ResolutionMode::Heuristic => "heuristic",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct ResolutionInfo {
+    pub mode: ResolutionMode,
+    pub semantic_edges: usize,
+    /// The index predates the newest checked source file, so semantic
+    /// data may be missing or wrong for recent changes.
+    pub stale: bool,
+    pub index_updated: Option<u64>,
+}
+
+impl Default for ResolutionInfo {
+    fn default() -> Self {
+        Self {
+            mode: ResolutionMode::Heuristic,
+            semantic_edges: 0,
+            stale: false,
+            index_updated: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Diagnostic {
     pub lint: Lint,
@@ -177,26 +219,39 @@ impl Default for DeslopOptions {
     }
 }
 
+/// Diagnostics plus how they were resolved.
+#[derive(Debug, Clone)]
+pub struct CheckReport {
+    pub diagnostics: Vec<Diagnostic>,
+    pub resolution: ResolutionInfo,
+}
+
 /// Run every enabled lint over the Rust workspace at `path`. When
 /// `opts.use_tokensave` is set (the default) and a `.tokensave/` index is
 /// found, its semantic edges augment syntactic resolution; any failure to
 /// open or read the index degrades to heuristics with a stderr warning.
 pub fn check(path: &Path, opts: &DeslopOptions) -> Result<Vec<Diagnostic>> {
+    Ok(check_with_report(path, opts)?.diagnostics)
+}
+
+pub fn check_with_report(path: &Path, opts: &DeslopOptions) -> Result<CheckReport> {
     if !path.exists() {
         bail!("deslop: {} does not exist", path.display());
     }
     let mut model = model::build(path)?;
-    if opts.use_tokensave {
+    let resolution = if opts.use_tokensave {
         let base = model.base.clone();
-        semantic::try_augment(&mut model, &base);
-    }
+        semantic::try_augment(&mut model, &base)
+    } else {
+        ResolutionInfo::default()
+    };
     let mut diagnostics = lints::check(&model, opts);
     for diagnostic in &mut diagnostics {
         if let Some(severity) = opts.severities.get(&diagnostic.lint) {
             diagnostic.severity = *severity;
         }
     }
-    Ok(diagnostics)
+    Ok(CheckReport { diagnostics, resolution })
 }
 
 /// Parse a comma-separated lint filter such as `tangle,long-file`.
@@ -244,21 +299,43 @@ pub fn has_errors(diagnostics: &[Diagnostic]) -> bool {
 // ---------------------------------------------------------------------------
 // Allow list: one `<lint>:<key>` per line, `#` comments.
 
-pub fn read_allow(path: &Path) -> Result<BTreeSet<String>> {
-    let text = std::fs::read_to_string(path)
-        .with_context(|| format!("read allow file {}", path.display()))?;
-    Ok(text
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .map(str::to_string)
-        .collect())
+/// A parsed allow list: suppressed keys plus the resolution mode the
+/// baseline was generated with, when recorded.
+#[derive(Debug, Clone, Default)]
+pub struct AllowList {
+    pub keys: BTreeSet<String>,
+    pub resolution: Option<String>,
 }
 
-pub fn write_allow(path: &Path, diagnostics: &[Diagnostic]) -> Result<()> {
+pub fn read_allow_file(path: &Path) -> Result<AllowList> {
+    let text = std::fs::read_to_string(path)
+        .with_context(|| format!("read allow file {}", path.display()))?;
+    let mut allow = AllowList::default();
+    for line in text.lines().map(str::trim) {
+        if let Some(mode) = line.strip_prefix("# resolution:") {
+            allow.resolution = Some(mode.trim().to_string());
+        } else if !line.is_empty() && !line.starts_with('#') {
+            allow.keys.insert(line.to_string());
+        }
+    }
+    Ok(allow)
+}
+
+pub fn read_allow(path: &Path) -> Result<BTreeSet<String>> {
+    Ok(read_allow_file(path)?.keys)
+}
+
+pub fn write_allow(
+    path: &Path,
+    diagnostics: &[Diagnostic],
+    resolution: Option<&ResolutionInfo>,
+) -> Result<()> {
     let mut keys: Vec<String> = diagnostics.iter().map(Diagnostic::allow_key).collect();
     keys.sort();
     let mut out = String::from("# r2factor deslop allow list: existing debt, one entry per line.\n");
+    if let Some(resolution) = resolution {
+        out.push_str(&format!("# resolution: {}\n", resolution.mode.name()));
+    }
     for key in keys {
         out.push_str(&key);
         out.push('\n');
@@ -281,6 +358,18 @@ pub fn apply_allow(diagnostics: Vec<Diagnostic>, allow: &BTreeSet<String>) -> (V
 // Output formats.
 
 pub fn render_text(diagnostics: &[Diagnostic], fixed_allowed: usize) -> String {
+    render_text_inner(diagnostics, fixed_allowed, None)
+}
+
+pub fn render_text_report(report: &CheckReport, fixed_allowed: usize) -> String {
+    render_text_inner(&report.diagnostics, fixed_allowed, Some(&report.resolution))
+}
+
+fn render_text_inner(
+    diagnostics: &[Diagnostic],
+    fixed_allowed: usize,
+    resolution: Option<&ResolutionInfo>,
+) -> String {
     let mut out = String::new();
     for diagnostic in diagnostics {
         out.push_str(&format!(
@@ -303,6 +392,13 @@ pub fn render_text(diagnostics: &[Diagnostic], fixed_allowed: usize) -> String {
     if fixed_allowed > 0 {
         out.push_str(&format!("{fixed_allowed} allow-list entries no longer match anything (fixed).\n"));
     }
+    if let Some(resolution) = resolution {
+        out.push_str(&format!(
+            "resolution: {}{}\n",
+            resolution.mode.name(),
+            if resolution.stale { " (stale index)" } else { "" }
+        ));
+    }
     let errors = diagnostics.iter().filter(|d| d.severity == Severity::Error).count();
     let warnings = diagnostics.len() - errors;
     match (errors, warnings) {
@@ -315,9 +411,27 @@ pub fn render_text(diagnostics: &[Diagnostic], fixed_allowed: usize) -> String {
 }
 
 pub fn render_json(diagnostics: &[Diagnostic], fixed_allowed: usize) -> String {
+    render_json_inner(diagnostics, fixed_allowed, None)
+}
+
+pub fn render_json_report(report: &CheckReport, fixed_allowed: usize) -> String {
+    render_json_inner(&report.diagnostics, fixed_allowed, Some(&report.resolution))
+}
+
+fn render_json_inner(
+    diagnostics: &[Diagnostic],
+    fixed_allowed: usize,
+    resolution: Option<&ResolutionInfo>,
+) -> String {
     let errors = diagnostics.iter().filter(|d| d.severity == Severity::Error).count();
     let value = serde_json::json!({
         "tool": "r2factor deslop",
+        "resolution": resolution.map(|r| serde_json::json!({
+            "mode": r.mode.name(),
+            "semantic_edges": r.semantic_edges,
+            "stale": r.stale,
+            "index_updated": r.index_updated,
+        })),
         "errors": errors,
         "warnings": diagnostics.len() - errors,
         "fixed_allowed": fixed_allowed,
@@ -404,7 +518,7 @@ mod tests {
         }];
         let tmp = tempfile::tempdir().expect("tempdir");
         let path = tmp.path().join("allow");
-        write_allow(&path, &diagnostics).expect("write allow");
+        write_allow(&path, &diagnostics, None).expect("write allow");
         let allow = read_allow(&path).expect("read allow");
         let (active, fixed) = apply_allow(diagnostics, &allow);
         assert!(active.is_empty());

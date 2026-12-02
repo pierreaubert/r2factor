@@ -383,12 +383,14 @@ fn main() -> Result<()> {
                     deny.as_deref(),
                 )?,
             };
-            let mut diagnostics = r2factor::deslop::check(&path, &options)?;
+            let report = r2factor::deslop::check_with_report(&path, &options)?;
+            let resolution = report.resolution;
+            let mut diagnostics = report.diagnostics;
             if fix {
                 diagnostics = apply_deslop_fixes(&path, &options, diagnostics, write)?;
             }
             if let Some(allow_path) = update_allow {
-                r2factor::deslop::write_allow(&allow_path, &diagnostics)?;
+                r2factor::deslop::write_allow(&allow_path, &diagnostics, Some(&resolution))?;
                 eprintln!(
                     "r2factor deslop: wrote {} entries to {}",
                     diagnostics.len(),
@@ -398,17 +400,37 @@ fn main() -> Result<()> {
             }
             let (diagnostics, fixed_allowed) = match &allow {
                 Some(allow_path) => {
-                    let allow = r2factor::deslop::read_allow(allow_path)?;
-                    r2factor::deslop::apply_allow(diagnostics, &allow)
+                    let allow = r2factor::deslop::read_allow_file(allow_path)?;
+                    if let Some(recorded) = &allow.resolution
+                        && recorded != resolution.mode.name()
+                    {
+                        eprintln!(
+                            "[deslop] warning: baseline was generated with {recorded} resolution,                              this run uses {}; diagnostic sets may differ —                              regenerate with --update-allow for a comparable baseline",
+                            resolution.mode.name()
+                        );
+                    }
+                    r2factor::deslop::apply_allow(diagnostics, &allow.keys)
                 }
                 None => (diagnostics, 0),
             };
             if json {
-                print!("{}", r2factor::deslop::render_json(&diagnostics, fixed_allowed));
+                print!(
+                    "{}",
+                    r2factor::deslop::render_json_report(
+                        &r2factor::deslop::CheckReport { diagnostics: diagnostics.clone(), resolution },
+                        fixed_allowed
+                    )
+                );
             } else if sarif {
                 print!("{}", r2factor::deslop::render_sarif(&diagnostics));
             } else {
-                print!("{}", r2factor::deslop::render_text(&diagnostics, fixed_allowed));
+                print!(
+                    "{}",
+                    r2factor::deslop::render_text_report(
+                        &r2factor::deslop::CheckReport { diagnostics: diagnostics.clone(), resolution },
+                        fixed_allowed
+                    )
+                );
             }
             if r2factor::deslop::has_errors(&diagnostics) {
                 std::process::exit(1);

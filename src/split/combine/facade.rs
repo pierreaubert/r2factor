@@ -44,7 +44,7 @@ pub fn generate_facade_many(
     })
 }
 
-fn make_mod_decl(name: &str) -> Result<syn::Item> {
+pub(super) fn make_mod_decl(name: &str) -> Result<syn::Item> {
     let ident = syn::parse_str::<syn::Ident>(name)?;
     let item_mod = syn::ItemMod {
         attrs: Vec::new(),

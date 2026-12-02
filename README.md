@@ -118,6 +118,11 @@ that are copies of each other up to local names and literals, over
 `--min-duplicate-tokens` normalized tokens). When a `.tokensave/` index
 exists, its semantic edges augment name resolution (re-exports, ambiguous
 names, call-return typing); `--no-tokensave` forces heuristics only.
+Results legitimately differ between modes, so every report stamps its
+resolution mode (and whether the index was stale — sources changed since
+`tokensave sync`), baselines record the mode they were generated with,
+and a mode mismatch against the baseline warns instead of silently
+comparing incomparable diagnostic sets.
 Each diagnostic carries a guided-fix suggestion and, where an engine
 resolves the shape, a machine-readable fix action. `--fix` previews the
 engine commands; `--fix --write` runs the executable ones (today:
